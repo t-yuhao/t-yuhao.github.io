@@ -1,0 +1,962 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#100a1a">
+  <meta name="description" content="樱粉色粒子圣诞树，长枝梢、发光爱心、礼盒、飘雪和烟花。">
+  <title>樱粉爱心 · 冬夜圣诞树</title>
+  <style>:root {
+  color-scheme: dark;
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+  background: #100a1a;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  --deep: #0e0917;
+  --surface: #1d1128;
+  --glow: #673053;
+  --accent: #f2a4ca;
+  --ink: #f8e7ef;
+  --muted: #dec2d4;
+  --stroke: #f4b7d933;
+  --glass: #24162eb8;
+  background: var(--deep);
+  color: var(--ink);
+  margin: 0;
+}
+
+body[data-theme="festive"] {
+  --deep: #061417;
+  --surface: #0b2124;
+  --glow: #205a4c;
+  --accent: #edce8e;
+  --ink: #fff1d8;
+  --muted: #c7ded2;
+  --stroke: #cfdfb939;
+  --glass: #112b2bb8;
+}
+
+.card {
+  position: relative;
+  isolation: isolate;
+  min-height: 100svh;
+  overflow: hidden;
+  background:
+    radial-gradient(ellipse at 68% 58%, var(--glow) 0%, transparent 46%),
+    radial-gradient(ellipse at 18% 0%, var(--surface) 0%, transparent 53%),
+    var(--deep);
+}
+
+.card::before {
+  position: absolute;
+  z-index: 1;
+  inset: 18px;
+  pointer-events: none;
+  content: "";
+  border: 1px solid var(--stroke);
+}
+
+.card::after {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+  content: "";
+  opacity: 0.18;
+  background: repeating-linear-gradient(0deg, transparent 0 3px, #0304075e 3px 4px);
+}
+
+.topbar {
+  position: absolute;
+  z-index: 4;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  inset: 37px max(40px, 4.15vw) auto;
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--ink);
+  font-size: 0.875rem;
+  letter-spacing: 0.16em;
+  white-space: nowrap;
+}
+
+.brand-mark {
+  flex: none;
+  width: 25px;
+  height: 25px;
+  color: var(--accent);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.15;
+}
+
+.themes {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border: 1px solid var(--stroke);
+  border-radius: 99px;
+  background: var(--glass);
+}
+
+.themes a {
+  display: flex;
+  min-height: 40px;
+  align-items: center;
+  gap: 7px;
+  padding: 0 16px;
+  border: 1px solid transparent;
+  border-radius: 99px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
+}
+
+.themes a:hover,
+.themes a[aria-current="page"] {
+  color: var(--ink);
+  border-color: var(--stroke);
+  background: #ffffff14;
+}
+
+.swatch {
+  width: 7px;
+  height: 7px;
+  display: inline-block;
+  transform: rotate(45deg);
+  border-radius: 1px;
+  color: #f1a0c4;
+  background: currentColor;
+}
+
+.swatch.color { color: #ebc97a; }
+
+.stage {
+  position: absolute;
+  z-index: 0;
+  inset: clamp(74px, 10vh, 112px) 21px 12px 29%;
+  pointer-events: none;
+}
+
+canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.greeting {
+  position: absolute;
+  z-index: 2;
+  left: max(56px, 7.1vw);
+  top: 47%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.rule {
+  display: block;
+  position: relative;
+  width: 74px;
+  height: 8px;
+  margin-bottom: clamp(27px, 4.5vh, 43px);
+  color: var(--accent);
+}
+.rule::before {
+  content: "";
+  position: absolute;
+  inset: 3px 0 auto 10px;
+  height: 1px;
+  background: linear-gradient(90deg, currentColor, transparent);
+}
+
+.rule::after {
+  content: "";
+  position: absolute;
+  width: 7px;
+  height: 7px;
+  left: 0;
+  top: 0;
+  background: currentColor;
+  transform: rotate(45deg);
+}
+
+h1 {
+  font-family: "Baskerville", "Palatino Linotype", "Book Antiqua", Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(4.3rem, 8vw, 8.8rem);
+  line-height: 0.85;
+  letter-spacing: -0.05em;
+  margin: 0;
+  text-wrap: nowrap;
+}
+
+h1 em {
+  font-weight: 400;
+  color: var(--accent);
+  text-shadow: 0 0 38px #0b08178c;
+}
+
+.controls {
+  position: absolute;
+  z-index: 3;
+  left: max(56px, 7.1vw);
+  bottom: max(42px, 6vh);
+  display: flex;
+  gap: 8px;
+}
+
+.controls button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 0 12px;
+  min-height: 44px;
+  min-width: 69px;
+  background: var(--glass);
+  border: 1px solid var(--stroke);
+  border-radius: 24px;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.875rem;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 180ms ease, background 180ms ease, border-color 180ms ease;
+}
+
+.controls button:hover {
+  color: var(--accent);
+  background: #ffffff1e;
+  border-color: var(--accent);
+}
+
+.controls svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  fill: none;
+}
+
+.controls .play-icon, .controls [data-paused="true"] .pause-icon { display: none; }
+.controls [data-paused="true"] .play-icon { display: block; }
+.controls button[hidden] { display: none; }
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.card:fullscreen { min-height: 100%; }
+.card:fullscreen::before { inset: 18px; }
+
+@media (max-width: 780px) {
+  .card { min-height: max(100svh, 590px); }
+  .card::before { inset: 9px; }
+  .topbar { inset: 21px 24px auto; }
+  .brand { gap: 7px; letter-spacing: 0.08em; }
+  .brand-mark { width: 20px; height: 20px; }
+  .themes a { padding: 0 11px; }
+  .greeting {
+    top: 99px;
+    left: 0;
+    width: 100%;
+    text-align: center;
+    transform: none;
+  }
+  .rule { display: none; }
+  h1 { font-size: clamp(2.8rem, 8.1vw, 4.5rem); line-height: 0.87; }
+  h1 br { display: none; }
+  h1 em::before { content: " "; }
+  .stage { inset: 153px 10px 76px; }
+  .controls { bottom: 23px; left: 50%; transform: translateX(-50%); }
+}
+
+@media (max-width: 410px) {
+  .brand span { display: none; }
+  .greeting { top: 95px; }
+  .stage { top: 150px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { transition: none !important; }
+}
+</style>
+</head>
+<body data-theme="rose">
+  <main class="card" id="card">
+    <header class="topbar">
+      <div class="brand">
+        <svg aria-hidden="true" class="brand-mark" viewBox="0 0 28 28"><path d="M14 2v24M2 14h24M5.5 5.5l17 17m0-17-17 17"/><circle cx="14" cy="14" r="8"/></svg>
+        <span>冬夜圣诞树</span>
+      </div>
+      <nav class="themes" aria-label="圣诞树款式">
+        <a href="./index.html" aria-current="page"><span class="swatch rose" aria-hidden="true"></span>樱粉爱心</a>
+        <a href="./color.html" ><span class="swatch color" aria-hidden="true"></span>彩色星光</a>
+      </nav>
+    </header>
+
+    <div class="stage">
+      <canvas id="tree" role="img" aria-label="樱粉色粒子圣诞树，长枝梢、发光爱心、礼盒、飘雪和烟花。"></canvas>
+    </div>
+
+    <div class="greeting">
+      <span class="rule" aria-hidden="true"></span>
+      <h1>Merry<br><em>Christmas</em></h1>
+    </div>
+
+    <div class="controls" aria-label="播放控制">
+      <button type="button" id="replay" title="从礼盒开场重播">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4.5 9A8 8 0 1 1 4 14M4.5 4.8V9h4.2"/></svg>
+        <span>重播</span>
+      </button>
+      <button type="button" id="toggle">
+        <svg class="pause-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></svg>
+        <svg class="play-icon" aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 10 7-10 7Z"/></svg>
+        <span>暂停</span>
+      </button>
+      <button type="button" id="fullscreen">
+        <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5m-5 11h5v-5M9 20H4v-5"/></svg>
+        <span>全屏</span>
+      </button>
+    </div>
+  </main>
+  <script>(() => {
+  'use strict';
+
+  const TAU = Math.PI * 2;
+  const WIDTH = 920;
+  const HEIGHT = 760;
+  const CENTER = WIDTH / 2;
+  const DURATION = 20;
+  const GLINT = '#fff2ef';
+  const festive = document.body.dataset.theme === 'festive';
+  const palette = festive ? {
+    fir: ['#246c61', '#388e75', '#52b395', '#80e0b7', '#d5ffdb'],
+    ribbon: ['#ff6d87', '#ffd588', '#8ff5be', '#87dfff', '#cdaafb'],
+    mist: '#53b99d', flare: '#ffd38b', floor: '#7be6cc',
+    lamps: ['#ff6894', '#ffd985', '#9af7ce', '#92d4ff', '#cca3ff'],
+  } : {
+    fir: ['#7f406c', '#b4588c', '#dd76a8', '#f99ecc', '#ffe6f2'],
+    ribbon: ['#f6aed9', '#ffd9ef'],
+    mist: '#cc77ac', flare: '#ffb0da', floor: '#fa9fd8',
+    lamps: ['#f3a9d0', '#ffe0a1', '#becaff', '#daabff', '#fea0c5'],
+  };
+
+  const canvas = document.querySelector('#tree');
+  const screen = canvas.getContext('2d', { alpha: true });
+  let ctx = screen;
+  const fadeLayer = document.createElement('canvas');
+  const fadeBrush = fadeLayer.getContext('2d', { alpha: true });
+  let view = { ratio: 1, offsetX: 0, offsetY: 0 };
+  const clip = (n, low = 0, high = 1) => Math.min(high, Math.max(low, n));
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  function ease(low, high, value) {
+    const fraction = clip((value - low) / (high - low));
+    return fraction * fraction * (3 - 2 * fraction);
+  }
+
+  let seed = festive ? 30247 : 1225;
+  function random() {
+    seed ^= seed << 13;
+    seed ^= seed >>> 17;
+    seed ^= seed << 5;
+    return (seed >>> 0) / 4294967296;
+  }
+
+  function project(x, y, z) {
+    const depth = 1 / (1 - z / 1880);
+    return [CENTER + depth * x, 678 - depth * y + 0.084 * z];
+  }
+
+  function glowSprite(color) {
+    const image = document.createElement('canvas');
+    image.width = image.height = 64;
+    const brush = image.getContext('2d');
+    const gradient = brush.createRadialGradient(32, 32, 0, 32, 32, 31);
+    gradient.addColorStop(0, '#fff9f2');
+    gradient.addColorStop(0.17, color);
+    gradient.addColorStop(0.52, color + '58');
+    gradient.addColorStop(1, color + '00');
+    brush.fillStyle = gradient;
+    brush.fillRect(0, 0, 64, 64);
+    return image;
+  }
+
+  const glows = new Map();
+  function glow(x, y, radius, color, alpha, vertical = 1) {
+    if (alpha < 0.014) return;
+    if (!glows.has(color)) glows.set(color, glowSprite(color));
+    ctx.globalAlpha = clip(alpha);
+    ctx.drawImage(glows.get(color), x - radius, y - radius * vertical, 2 * radius, 2 * radius * vertical);
+  }
+
+  function line(a, b, color, alpha, width = 1) {
+    ctx.globalAlpha = clip(alpha);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(a[0], a[1]);
+    ctx.lineTo(b[0], b[1]);
+    ctx.stroke();
+  }
+
+  function polygon(points, color, alpha = 1) {
+    ctx.globalAlpha = clip(alpha);
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(...points[0]);
+    for (let i = 1; i < points.length; i++) ctx.lineTo(...points[i]);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  function diamond(x, y, radius, color, alpha) {
+    polygon([[x, y - radius], [x + radius * 0.20, y - radius * 0.16],
+      [x + radius * 0.66, y], [x + radius * 0.20, y + radius * 0.16],
+      [x, y + radius], [x - radius * 0.20, y + radius * 0.16],
+      [x - radius * 0.66, y], [x - radius * 0.20, y - radius * 0.16]], color, alpha);
+  }
+
+  const foliage = Array.from({ length: palette.fir.length }, () => []);
+  for (let i = 0; i < 24200; i++) {
+    const u = 1 - random() ** 0.59;
+    const angle = random() * TAU;
+    const phase = (7.5 * u + 0.14 + 0.12 * Math.sin(2 * angle + 7 * u) + 0.045 * Math.cos(5 * angle - 8 * u) + 1) % 1;
+    const fringe = ease(0, 0.18, phase) * (1 - ease(0.30, 0.90, phase));
+    const reach = 233 * (1 - u) ** 0.87;
+    const spread = 1 - 0.72 * random() ** 2.8;
+    const radius = reach * (0.70 + (0.49 + 0.12 * Math.cos(3 * angle + 11 * u)) * fringe) * spread;
+    const sag = (16 + 30 * fringe) * reach / 230 * (0.42 + 0.58 * ease(0, 0.18, u));
+    const height = 553 * u - sag * spread ** 4 + (random() - 0.5) * 4.6;
+    const tint = Math.min(4, Math.floor(3.1 * random() ** 1.85 + 1.5 * fringe));
+    foliage[tint].push({
+      x: radius * Math.cos(angle), z: radius * Math.sin(angle), height, u,
+      wave: random() * TAU, rate: 2.4 + random() * 3.4,
+      size: 0.58 + 1.6 * random() ** 2.5, fringe,
+    });
+  }
+
+  const garland = Array.from({ length: 2900 }, (_, i) => {
+    const u = i / 2900;
+    const angle = 2.50 - TAU * 5.85 * (1 - (1 - u) ** 0.66);
+    return {
+      u, angle, radius: 247 * (1 - u) ** 0.92,
+      dx: (random() - 0.5) * 9, dy: (random() - 0.5) * 13,
+    };
+  });
+
+  const dust = Array.from({ length: 5600 }, () => {
+    const angle = random() * TAU;
+    const distance = Math.sqrt(random());
+    return {
+      x: distance * Math.cos(angle), y: distance * Math.sin(angle),
+      phase: random() * TAU, tint: Math.floor(random() * palette.ribbon.length),
+      size: 0.7 + 1.5 * random() ** 2.2,
+    };
+  });
+
+  const bulbs = Array.from({ length: festive ? 138 : 96 }, (_, i) => {
+    const u = 0.06 + 0.88 * ((i + 0.5) / (festive ? 138 : 96));
+    return {
+      u, angle: i * 2.399963 + random() * 0.42, radius: (209 + 27 * random()) * (1 - u) ** 0.91,
+      seed: random() * TAU, color: palette.lamps[i % palette.lamps.length],
+    };
+  });
+
+  const flakes = Array.from({ length: 202 }, (_, i) => ({
+    x: 17 + random() * (WIDTH - 34), y: random() * HEIGHT, phase: random() * TAU,
+    speed: 17 + random() * 23 + (i > 168 ? 19 : 0),
+    size: 0.72 + (i > 121 ? 4.4 : 1.0) * random(),
+    opacity: 0.25 + random() * 0.58,
+  }));
+
+  const heart = Array.from({ length: festive ? 0 : 980 }, () => {
+    const angle = random() * TAU;
+    const fill = 1 - 0.80 * random() ** 2.8;
+    return {
+      x: 2.55 * 16 * Math.sin(angle) ** 3 * fill,
+      y: -(13 * Math.cos(angle) - 5 * Math.cos(2 * angle) - 2 * Math.cos(3 * angle) - Math.cos(4 * angle)) * 2.22 * fill,
+      phase: Math.min(angle, TAU - angle) / Math.PI,
+      shimmer: random() * TAU, size: 0.8 + 1.6 * random(),
+    };
+  });
+
+  const rockets = [
+    [4.50, 185, 234, 101, 1], [6.26, 730, 283, 108, 0],
+    [8.03, 211, 366, 108, 0], [9.58, 728, 171, 114, 1],
+    [11.14, 187, 179, 113, 0], [11.43, 720, 332, 98, 1],
+    [13.56, 219, 307, 106, 1], [14.88, 725, 188, 107, 0],
+    [16.00, 181, 160, 108, 1], [17.37, 722, 308, 111, 0],
+  ].map(([start, x, y, radius, ring], index) => ({
+    start, x, y, color: palette.lamps[(index + 2) % palette.lamps.length],
+    sparks: Array.from({ length: 86 }, (_, i) => {
+      const angle = TAU * (i + random() * 0.34) / 86;
+      const speed = 2.13 * radius * (ring ? [0.98, 0.98, 0.63, 0.33][i % 4] : 0.51 + 0.56 * random());
+      return { vx: speed * Math.cos(angle), vy: speed * Math.sin(angle), life: 0.98 + 0.94 * random(), tail: 0.12 + 0.21 * random() };
+    }),
+  }));
+
+  const wraps = {
+    rose: ['#f9ccdf', '#dc87b2', '#9b557c', '#fff0d2'],
+    red: ['#ff828e', '#d72a55', '#872346', '#ffe297'],
+    blue: ['#a8edff', '#3c95c6', '#344a92', '#d8f9ff'],
+    violet: ['#d9baff', '#ac6ae6', '#624687', '#ffe1f1'],
+  };
+
+  function gift(x, y, size, opening, alpha, colors) {
+    const [top, light, dark, ribbon] = colors;
+    const r = size * 0.5;
+    const height = size * 0.39;
+    polygon([[x-r,y-height*.4],[x,y],[x,y+height],[x-r,y+height*.6]], light, alpha);
+    polygon([[x,y],[x+r,y-height*.4],[x+r,y+height*.6],[x,y+height]], dark, alpha);
+    polygon([[x-r,y-height*.4],[x,y-height*.8],[x+r,y-height*.4],[x,y]], dark, alpha);
+    polygon([[x-r*.62,y-height*.24],[x-r*.46,y-height*.18],[x-r*.46,y+height*.82],[x-r*.62,y+height*.73]], ribbon, alpha*.9);
+    const lid = y - height * (0.23 + 0.84 * opening);
+    polygon([[x-r*1.04,lid-height*.42],[x,lid-height*.83],[x+r*1.04,lid-height*.42],[x,lid]], top, alpha);
+    polygon([[x-r*1.04,lid-height*.42],[x,lid],[x,lid+height*.20],[x-r*1.04,lid-height*.22]], light, alpha);
+    polygon([[x,lid],[x+r*1.04,lid-height*.42],[x+r*1.04,lid-height*.22],[x,lid+height*.20]], dark, alpha);
+    line([x-r*.61,lid-height*.57],[x+r*.63,lid-height*.25], ribbon, alpha, Math.max(1.2, r*.18));
+    const knot = [x, lid-height*.51];
+    for (const sign of [-1, 1]) {
+      ctx.globalAlpha = clip(alpha);
+      ctx.strokeStyle = ribbon;
+      ctx.lineWidth = Math.max(1.5, r * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(...knot);
+      ctx.bezierCurveTo(x + sign * r * 0.30, knot[1] - r * 0.68, x + sign * r * 0.76, knot[1] - r * 0.29, ...knot);
+      ctx.stroke();
+    }
+  }
+
+  function fly(u) {
+    const r = 301 * ease(0, 0.21, u) * (1 - u) ** 0.79;
+    const angle = -0.81 - 2.42 * TAU * u;
+    return [CENTER + r * Math.cos(angle), 424 + 249 * ease(0, 0.23, u) - 499 * ease(0.17, 0.97, u) + 0.16 * r * Math.sin(angle)];
+  }
+
+  function opening(t) {
+    if (t < 1.04) {
+      glow(CENTER, 451, 108, palette.mist, 0.17, 0.27);
+      gift(CENTER, 423, 110, ease(0.40, 0.82, t), 1 - ease(0.69, 1.03, t), wraps[festive ? 'red' : 'rose']);
+    }
+    if (t > 0.46 && t < 2.96) {
+      const u = ease(0.48, 2.88, t);
+      const begin = Math.max(0, u - 0.69);
+      let previous = fly(begin);
+      for (let i = 1; i <= 230; i++) {
+        const part = lerp(begin, u, i / 230);
+        const pos = fly(part);
+        const color = palette.ribbon[Math.min(palette.ribbon.length - 1, Math.floor(part * palette.ribbon.length))];
+        line(previous, pos, color, (i / 230) ** 1.9 * 0.63, i > 180 ? 2 : 1);
+        if (i % 9 === 0) glow(...pos, 11, color, i / 520);
+        previous = pos;
+      }
+      const head = fly(u);
+      const strength = ease(0.46, 0.61, t) * (1 - ease(2.77, 2.96, t));
+      glow(...head, 57, palette.flare, strength * 0.76);
+      glow(...head, 27, palette.flare, strength);
+      line([head[0] - 65,head[1]], [head[0] + 65,head[1]], palette.flare, strength * 0.27, 0.9);
+      diamond(...head, 12, GLINT, strength);
+    }
+    if (t > 2.80 && t < 4.91) {
+      const age = (t - 2.80) / 2.11;
+      const open = ease(0, 0.28, age);
+      const collapse = ease(0.47, 0.99, age);
+      const radius = (30 + 272 * open) * (1 - 0.87 * collapse);
+      const reveal = ease(0, 0.16, age) * (1 - ease(0.66, 1.0, age));
+      const y = 641 - 122 * ease(0.05, 0.66, age) + 52 * collapse;
+      glow(CENTER, y, radius * 1.20 + 16, palette.mist, 0.22 * reveal, 0.25);
+      for (let index = 0; index < palette.ribbon.length; index++) {
+        ctx.fillStyle = palette.ribbon[index];
+        ctx.globalAlpha = 0.57 * reveal;
+        for (const d of dust) {
+          if (d.tint !== index) continue;
+          const width = radius * d.x;
+          const height = (13 + 66 * open) * d.y + 13 * Math.cos(d.phase - 18 * age);
+          ctx.fillRect(CENTER + width, y + height, d.size, d.size);
+        }
+      }
+    }
+  }
+
+  function snow(time, front) {
+    for (let i = front ? 168 : 0; i < (front ? flakes.length : 168); i++) {
+      const flake = flakes[i];
+      const x = flake.x + 10 * Math.sin(time * 0.95 + flake.phase);
+      const y = (flake.y + time * flake.speed) % (HEIGHT + 52) - 26;
+      const alpha = flake.opacity * ease(0, 33, y) * (1 - ease(730, 760, y));
+      if (alpha < 0.02) continue;
+      if (flake.size < 2.2) {
+        ctx.globalAlpha = alpha * 0.79;
+        ctx.fillStyle = '#f4e8ff';
+        ctx.fillRect(x, y, flake.size, flake.size);
+      } else {
+        const angle = flake.phase + time * 0.31;
+        ctx.globalAlpha = alpha * 0.73;
+        ctx.strokeStyle = '#f6efff';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        for (let arm = 0; arm < 6; arm++) {
+          const a = angle + TAU * arm / 6;
+          const dx = Math.cos(a) * flake.size, dy = Math.sin(a) * flake.size;
+          ctx.moveTo(x, y); ctx.lineTo(x + dx, y + dy);
+          const b = x + 0.56 * dx, c = y + 0.56 * dy;
+          for (const turn of [-0.8, 0.8]) {
+            ctx.moveTo(b, c);
+            ctx.lineTo(b + Math.cos(a + turn) * flake.size * 0.34, c + Math.sin(a + turn) * flake.size * 0.34);
+          }
+        }
+        ctx.stroke();
+      }
+    }
+  }
+
+  function fireworks(t) {
+    for (const burst of rockets) {
+      const age = t - burst.start;
+      if (age < 0 || age > 2.64) continue;
+      if (age < 0.68) {
+        const flyTo = (p) => [burst.x + (burst.x < CENTER ? 1 : -1) * 37 * (1 - p) ** 1.4, burst.y + (555 - burst.y) * (1 - p) ** 1.63];
+        const progress = age / 0.68;
+        const head = flyTo(progress);
+        line(flyTo(Math.max(0, progress - 0.13)), head, burst.color, 0.47, 1.4);
+        glow(...head, 12, burst.color, 0.86);
+        continue;
+      }
+      const fired = age - 0.68;
+      if (fired < 0.24) glow(burst.x, burst.y, 30, burst.color, 0.87 * (1 - fired / 0.24));
+      for (const spark of burst.sparks) {
+        const alpha = (1 - fired / spark.life) * (0.70 + 0.30 * Math.cos(spark.vx + fired * 14) ** 2);
+        if (alpha <= 0.03) continue;
+        const spot = (when) => {
+          const distance = -Math.expm1(-1.62 * when) / 1.62;
+          return [burst.x + spark.vx * distance, burst.y + spark.vy * distance + 39 * when * when];
+        };
+        const head = spot(fired);
+        const tail = spot(Math.max(0, fired - spark.tail));
+        line(tail, head, burst.color, alpha * 0.63, 1.33);
+        glow(...head, 5.1, burst.color, alpha * 0.62);
+      }
+    }
+  }
+
+  function ground(t) {
+    const light = ease(5.10, 6.34, t);
+    glow(CENTER, 694, 240, palette.mist, light * 0.20, 0.125);
+    glow(CENTER, 702, 102, palette.flare, light * 0.11, 0.21);
+    ctx.fillStyle = palette.floor;
+    ctx.globalAlpha = light * 0.34;
+    for (let i = 0; i < dust.length; i += 4) {
+      const d = dust[i];
+      ctx.fillRect(CENTER + 320 * d.x, 696 + d.y * 32, d.size, d.size);
+    }
+    for (let i = 0; i < 3; i++) {
+      ctx.globalAlpha = light * (0.48 - 0.10 * i);
+      ctx.strokeStyle = i === 0 ? palette.flare : palette.floor;
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.ellipse(CENTER, 692, 112 + i*58, 10 + i*6, 0, 0.27 + t*.16, 5.17 + t*.16);
+      ctx.stroke();
+    }
+  }
+
+  function needles(t, growth, spin) {
+    if (growth < 0.004) return;
+    const cos = Math.cos(spin), sin = Math.sin(spin);
+    for (let g = 0; g < foliage.length; g++) {
+      const list = foliage[g];
+      const color = palette.fir[g];
+      ctx.fillStyle = color;
+      ctx.globalAlpha = 0.45 + 0.08 * g;
+      for (let i = 0; i < list.length; i++) {
+        const n = list[i];
+        if (n.u + 0.007 > growth) continue;
+        const z = n.x * sin + n.z * cos;
+        const perspective = 1 / (1 - z / 1880);
+        const x = (n.x * cos - n.z * sin) * perspective;
+        const y = 678 - perspective * n.height + 0.084 * z;
+        const twinkle = (0.5 + 0.5 * Math.sin(n.wave + t * n.rate)) ** 4;
+        const size = n.size * (0.74 + 0.63 * twinkle);
+        ctx.fillRect(CENTER + x, y, size, size * 1.24);
+        if (i % 4 === 0 && n.fringe > 0.36) {
+          ctx.fillRect(CENTER + x * (0.981 - n.fringe * 0.031), y - 3.4 - 5.1 * n.fringe, size * 0.84, size);
+        }
+      }
+      for (let i = g; i < list.length; i += 108 - 9 * g) {
+        const n = list[i];
+        if (n.u > growth) continue;
+        const strength = (0.5 + 0.5 * Math.sin(n.wave + t * n.rate)) ** 5;
+        if (strength > 0.19) {
+          const [x, y] = project(n.x * cos - n.z * sin, n.height, n.x * sin + n.z * cos);
+          glow(x, y, 4.8 + 3.6 * strength, color, 0.54 * strength);
+        }
+      }
+    }
+  }
+
+  function ribbon(t, spin) {
+    const guide = ease(4.60, 5.62, t) * (1 - ease(6.20, 7.65, t));
+    if (guide > 0.004) {
+      ctx.globalAlpha = guide * 0.34;
+      ctx.fillStyle = palette.mist;
+      const height = ease(4.6, 5.67, t);
+      for (let i = 0; i < 2120 * height; i++) {
+        const u = i / 2120;
+        const a = TAU * 36 * u + spin, r = 214 * (1 - u) ** 0.88;
+        const [x, y] = project(r * Math.cos(a), 550 * u, r * Math.sin(a));
+        ctx.fillRect(x, y, 1.3, 1.3);
+      }
+    }
+    const progress = ease(8.72, 10.46, t);
+    if (progress <= 0) return;
+    const wave = (0.31 * t + 0.07) % 1.1;
+    for (let index = 0; index < palette.ribbon.length; index++) {
+      const color = palette.ribbon[index];
+      ctx.fillStyle = color;
+      for (let i = 0; i < garland.length; i++) {
+        const p = garland[i];
+        if (p.u > progress) break;
+        const tint = festive ? Math.floor(((p.u * 1.79 - t * 0.16 + 10) % 1) * palette.ribbon.length) : i % 5 === 0 ? 1 : 0;
+        if (tint !== index) continue;
+        const a = p.angle + spin;
+        const facing = Math.sin(a);
+        const front = ease(-0.32, 0.57, facing);
+        const side = p.radius * Math.cos(a);
+        const [x, y] = project(side + p.dx, 552 * p.u + 0.10 * side + p.dy - 6, facing * p.radius);
+        const shimmer = 1 - ease(0.02, 0.14, Math.abs(p.u - wave));
+        const alpha = (0.12 + 0.80 * front) * ease(0, 0.026, progress - p.u) * (0.63 + 0.37 * shimmer);
+        if (i % 12 === 0 && front > 0.13) glow(x, y, 9 + shimmer * 4, color, alpha * 0.45);
+        ctx.globalAlpha = alpha;
+        ctx.fillRect(x, y, 1.3 + shimmer, 1.4 + shimmer);
+        if (i % 34 === 0 && front > 0.47) {
+          glow(x + 1, y + 12, 6.5, '#ffe0a7', alpha * 0.73);
+        }
+      }
+    }
+  }
+
+  function ornaments(t, growth, spin) {
+    const entrance = ease(6.45, 8.32, t);
+    if (!entrance) return;
+    for (let i = 0; i < bulbs.length; i++) {
+      const lamp = bulbs[i];
+      const angle = lamp.angle + spin;
+      const facing = Math.sin(angle);
+      const alpha = entrance * ease(-0.07, 0.69, facing) * ease(0, 0.10, growth - lamp.u);
+      if (alpha < 0.055) continue;
+      const [x, y] = project(lamp.radius * Math.cos(angle), 547 * lamp.u, lamp.radius * facing);
+      const pulse = (0.5 + 0.5 * Math.cos(lamp.seed + t * 4.1)) ** 4;
+      glow(x, y, 8.5 + 6 * pulse, lamp.color, alpha * (0.58 + 0.40 * pulse));
+      if (i % 4 === 0) {
+        const size = (festive ? 9.6 : 8.3) - 3.5 * lamp.u;
+        line([x, y], [x, y + 7], '#ffd994', alpha, 0.9);
+        if (festive) {
+          ctx.globalAlpha = alpha;
+          const orb = ctx.createRadialGradient(x - size * 0.36, y + 8 + size * 0.22, 0, x, y + 7 + size, size * 1.05);
+          orb.addColorStop(0, '#fff4f0');
+          orb.addColorStop(0.22, lamp.color);
+          orb.addColorStop(1, '#2b2157');
+          ctx.fillStyle = orb;
+          ctx.beginPath();
+          ctx.arc(x, y + 7 + size, size, 0, TAU);
+          ctx.fill();
+        } else {
+          const centerY = y + 7 + size;
+          diamond(x, centerY, size + 2.5, lamp.color, alpha);
+          polygon([[x, centerY - size], [x + size * 0.38, centerY], [x, centerY + size], [x - size * 0.03, centerY]], '#fff6ff', alpha * 0.61);
+        }
+      }
+      if (pulse > 0.73) diamond(x, y, 5 + 7 * pulse, '#fff1da', alpha * 0.73);
+    }
+  }
+
+  function topper(t) {
+    const level = ease(10.33, 11.0, t);
+    if (level <= 0) return;
+    const y = 83;
+    const beat = 0.98 + 0.044 * (0.5 + 0.5 * Math.sin(t * 3.38));
+    glow(CENTER, y, 58, palette.flare, level * 0.46);
+    if (festive) {
+      const vertices = Array.from({ length: 10 }, (_, index) => {
+        const angle = -Math.PI / 2 + Math.PI * index / 5;
+        const r = (index % 2 === 0 ? 44 : 18.4) * beat;
+        return [CENTER + r * Math.cos(angle), y + r * Math.sin(angle)];
+      });
+      const faces = ['#ffeaa9','#e3a85a','#fff2b8','#a96a30','#eaba68','#ffe5a0','#bc8241','#e6ad55','#f7cf77','#fff3c8'];
+      line([CENTER,y+27], [CENTER,122], '#e0aa64', level, 1.3);
+      vertices.forEach((tip, i) => {
+        const next = vertices[(i + 1) % vertices.length];
+        polygon([[CENTER,y],tip,next], faces[i], level);
+        line(tip, next, '#fff2b9', level, 1.12);
+      });
+      glow(CENTER - 13, y - 16, 24, '#ffe0a5', level * (beat - 0.65));
+      diamond(CENTER-13,y-16,9*beat,'#fff4d8',level);
+    } else {
+      ctx.fillStyle = '#ffc6e7';
+      for (const point of heart) {
+        const reveal = ease(0, 0.12, level - 0.87 * point.phase);
+        const pulse = 0.70 + 0.30 * Math.sin(point.shimmer + t * 4) ** 2;
+        ctx.globalAlpha = reveal * pulse;
+        ctx.fillRect(CENTER + point.x * beat, y + point.y * beat, point.size, point.size);
+      }
+      glow(CENTER-23,y-18,19,'#ffacd8',level*.79);
+      diamond(CENTER-23,y-18,7*beat,GLINT,level*.85);
+    }
+  }
+
+  function tree(t) {
+    const progress = 1.07 * ease(5.49, 7.31, t);
+    const spin = 0.36 * Math.max(0, t - 4.60);
+    if (t < 4.91) opening(t);
+    if (t > 5.12) ground(t);
+    needles(t, progress, spin);
+    ribbon(t, spin);
+    ornaments(t, progress, spin);
+    topper(t);
+    if (t > 5.53) {
+      const strength = ease(5.53, 6.30, t);
+      if (festive) {
+        gift(CENTER+61,699,44,0,strength,wraps.blue);
+        gift(CENTER-57,706,49,0,strength,wraps.violet);
+        gift(CENTER+3,711,55,0,strength,wraps.red);
+      } else {
+        gift(CENTER,704,48,0,strength,wraps.rose);
+      }
+    }
+  }
+
+  function prepare(surface) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, surface.width, surface.height);
+    ctx.setTransform(view.ratio, 0, 0, view.ratio, view.offsetX, view.offsetY);
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+  }
+
+  function render(seconds) {
+    const t = seconds % DURATION;
+    prepare(canvas);
+    snow(seconds, false);
+    fireworks(t);
+    if (t > 19.50) {
+      if (fadeLayer.width !== canvas.width || fadeLayer.height !== canvas.height) {
+        fadeLayer.width = canvas.width;
+        fadeLayer.height = canvas.height;
+      }
+      ctx = fadeBrush;
+      prepare(fadeLayer);
+      tree(t);
+      ctx = screen;
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1 - ease(19.50, 20, t);
+      ctx.drawImage(fadeLayer, 0, 0);
+      ctx.restore();
+    } else {
+      tree(t);
+    }
+    snow(seconds, true);
+    ctx.globalAlpha = 1;
+  }
+
+  const card = document.querySelector('#card');
+  const toggle = document.querySelector('#toggle');
+  const toggleText = toggle.querySelector('span');
+  const replay = document.querySelector('#replay');
+  const fullscreen = document.querySelector('#fullscreen');
+  let paused = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let elapsed = paused ? 12.24 : 0;
+  let clock = performance.now();
+  let painted = clock;
+  let frameId = 0;
+
+  function animate(now) {
+    elapsed += Math.min(100, now - clock) / 1000;
+    clock = now;
+    if (now - painted >= 27) {
+      render(elapsed);
+      painted = now;
+    }
+    frameId = requestAnimationFrame(animate);
+  }
+
+  function setPaused(value) {
+    paused = value;
+    toggle.dataset.paused = String(value);
+    toggle.setAttribute('aria-pressed', String(value));
+    toggleText.textContent = value ? '继续' : '暂停';
+    cancelAnimationFrame(frameId);
+    frameId = 0;
+    if (!value) {
+      painted = clock = performance.now();
+      frameId = requestAnimationFrame(animate);
+    }
+    render(elapsed);
+  }
+
+  function resize() {
+    const rect = canvas.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.75);
+    canvas.width = Math.max(1, Math.round(rect.width * dpr));
+    canvas.height = Math.max(1, Math.round(rect.height * dpr));
+    const ratio = Math.min(canvas.width / WIDTH, canvas.height / HEIGHT);
+    view = {
+      ratio,
+      offsetX: (canvas.width - WIDTH * ratio) / 2,
+      offsetY: (canvas.height - HEIGHT * ratio) / 2,
+    };
+    render(elapsed);
+  }
+
+  function restart() {
+    elapsed = 0;
+    setPaused(false);
+  }
+
+  new ResizeObserver(resize).observe(canvas);
+  resize();
+  setPaused(paused);
+  replay.addEventListener('click', restart);
+  toggle.addEventListener('click', () => setPaused(!paused));
+
+  fullscreen.hidden = !document.fullscreenEnabled;
+  fullscreen.addEventListener('click', async () => {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await card.requestFullscreen();
+    } catch {
+      fullscreen.hidden = true;
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    fullscreen.querySelector('span').textContent = document.fullscreenElement ? '退出全屏' : '全屏';
+  });
+
+  document.addEventListener('keydown', (event) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
+    if (event.code === 'KeyR') restart();
+    if (event.code === 'Space' && !event.target.closest('a, button')) {
+      event.preventDefault();
+      setPaused(!paused);
+    }
+  });
+})();
+</script>
+</body>
+</html>
