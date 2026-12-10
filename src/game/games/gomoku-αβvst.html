@@ -305,6 +305,11 @@
         .btn-action:active {
             transform: scale(0.94);
         }
+        .btn-action:disabled {
+            opacity: 0.45;
+            cursor: default;
+            transform: none;
+        }
         .think-box {
             background: rgba(255, 255, 255, 0.25);
             backdrop-filter: blur(8px);
@@ -414,7 +419,7 @@
         <button class="zoom-confirm-btn" id="confirmPlaceBtn">确认落子</button>
         <div class="thinking-indicator" id="thinkingIndicator">
             <div class="spinner-small"></div>
-            <span>AI思考中</span>
+            <span id="thinkingLabel">AI思考中</span>
         </div>
         <div class="modal-overlay" id="modalOverlay">
             <div class="modal-card">
@@ -438,8 +443,7 @@
 
 <script>
     // ================================================================
-    //  五子棋 · 明镜弈局 · Web Worker 版
-    //  修复：推荐功能在主线程添加 evaluateDirection 函数
+    //  五子棋 · 明镜弈局 · 限时迭代搜索 / 增量棋形评估
     // ================================================================
 
     (() => {
@@ -455,6 +459,7 @@
         const thinkBox = document.getElementById('thinkBox');
         const confirmBtn = document.getElementById('confirmPlaceBtn');
         const thinkingIndicator = document.getElementById('thinkingIndicator');
+        const thinkingLabel = document.getElementById('thinkingLabel');
         const modalOverlay = document.getElementById('modalOverlay');
         const modalTitle = document.getElementById('modalTitle');
         const modalSub = document.getElementById('modalSub');
@@ -472,10 +477,18 @@
         // ---------- 常量 ----------
         const EMPTY = 0, BLACK = 1, WHITE = 2;
         const DIRS = [[1,0],[0,1],[1,1],[1,-1]];
+        const DIFFICULTIES = {
+            easy: {label: '简单', timeMs: 180, maxDepth: 4, width: 14},
+            medium: {label: '中等', timeMs: 650, maxDepth: 8, width: 20},
+            hard: {label: '困难', timeMs: 1400, maxDepth: 12, width: 24},
+            expert: {label: '专家', timeMs: 2600, maxDepth: 16, width: 28}
+        };
 
         // ---------- 状态 ----------
         let SIZE = 13;
         let board = [];
+        let moveNumbers = [];
+        let positionVersion = 0;
         let currentPlayer = BLACK;
         let gameOver = false;
         let winner = null;
@@ -487,7 +500,7 @@
         let playerColor = BLACK;
         let aiColor = WHITE;
 
-        let depthMin = 4, depthMax = 8;
+        let difficulty = 'medium';
 
         let touchMode = 'direct';
         let zoomTarget = null;
@@ -495,6 +508,7 @@
 
         // 特效
         let effects = [];
+        let animationFrame = 0;
         let shake = 0, flash = 0;
 
         // 威胁标记
@@ -502,6 +516,8 @@
         let threatFlash = 0;
         let threatTimer = null;
         let threatTimeout = null;
+        let threatDetectionTimer = null;
+        let hintTimer = null;
 
         // 音频
         let audioCtx = null;
@@ -515,7 +531,11 @@
 
         // AI Worker
         let worker = null;
-        let pendingAI = false;
+        let activeSearch = null;
+        let searchSequence = 0;
+        let searchTimer = null;
+        let workerUnavailable = false;
+        const localEngine = createGomokuEngine();
 
         // ---------- 工具 ----------
         function gridToPos(row, col) {
@@ -546,10 +566,7 @@
             for (let r=0; r<SIZE; r++) for (let c=0; c<SIZE; c++) if (board[r][c]===EMPTY) return false;
             return true;
         }
-        function countPieces() {
-            let cnt=0; for (let r=0; r<SIZE; r++) for (let c=0; c<SIZE; c++) if (board[r][c]!==EMPTY) cnt++;
-            return cnt;
-        }
+
 
         // ---------- 音效 ----------
         function playTone(freq, duration, type='sine', volume=0.45) {
@@ -583,37 +600,35 @@
 
         // ---------- 棋盘管理 ----------
         function initBoard() {
-            board = [];
-            for (let r=0; r<SIZE; r++) board.push(new Array(SIZE).fill(EMPTY));
-            if (playerColor === BLACK) currentPlayer = BLACK;
-            else currentPlayer = BLACK;
+            cancelSearch();
+            clearHint();
+            clearThreats();
+            positionVersion++;
+            board = Array.from({length: SIZE}, () => new Array(SIZE).fill(EMPTY));
+            moveNumbers = Array.from({length: SIZE}, () => new Uint16Array(SIZE));
+            currentPlayer = BLACK;
             gameOver = false; winner = null;
-            moveHistory = [];
-            hintMove = null; lastMove = null;
+            moveHistory = []; lastMove = null;
             zoomTarget = null; isZooming = false;
             effects = []; shake = 0; flash = 0;
-            clearThreats();
             modalOverlay.classList.remove('show');
-            thinkingIndicator.classList.remove('show');
             confirmBtn.classList.remove('show');
             canvas.style.transform = '';
-            updateUI();
-            drawBoard();
-            thinkBox.textContent = `欢迎，你执${playerColor===BLACK?'黑':'白'}。${playerColor===BLACK?'你先手':'AI先手'}。`;
-            if (playerColor === WHITE && !gameOver && currentPlayer === BLACK) {
-                scheduleAITurn();
-            }
         }
 
         // ---------- 落子逻辑 ----------
         function placePiece(row, col, color) {
-            if (row<0||row>=SIZE||col<0||col>=SIZE) return false;
+            if (!Number.isInteger(row) || !Number.isInteger(col) || row<0 || row>=SIZE || col<0 || col>=SIZE) return false;
             if (board[row][col]!==EMPTY) return false;
             if (gameOver) return false;
             if (color !== currentPlayer) return false;
 
+            if (activeSearch && activeSearch.kind === 'hint') cancelSearch();
+            clearHint(); clearThreats();
+            positionVersion++;
             board[row][col] = color;
             moveHistory.push({row, col, color});
+            moveNumbers[row][col] = moveHistory.length;
             lastMove = {row, col};
 
             addEffect(row, col, 'place');
@@ -625,23 +640,27 @@
                 addEffect(row, col, 'win');
                 updateUI(); drawBoard();
                 showModal(color);
+                thinkBox.textContent = turnMessage();
                 return true;
             }
             if (isBoardFull()) {
                 gameOver = true; winner = null;
                 updateUI(); drawBoard();
                 showModal(null);
+                thinkBox.textContent = '平局。';
                 return true;
             }
 
             currentPlayer = (color===BLACK)?WHITE:BLACK;
-            hintMove = null;
-            clearThreats();
             updateUI();
             drawBoard();
 
             if (!gameOver) {
-                setTimeout(() => detectThreats(), 20);
+                const version = positionVersion;
+                threatDetectionTimer = setTimeout(() => {
+                    threatDetectionTimer = null;
+                    if (version === positionVersion && !gameOver) detectThreats();
+                }, 20);
             }
             return true;
         }
@@ -664,167 +683,51 @@
             }
             return false;
         }
-        function checkGlobalWin(color) {
-            for (let r=0; r<SIZE; r++) for (let c=0; c<SIZE; c++) if (board[r][c]===color && checkWin(r,c,color)) return true;
-            return false;
-        }
-
-        // ---------- 威胁检测 (仅冲四) ----------
+        // ---------- 威胁提示：仅标出当前已有四子、下一手即可成五的空点 ----------
         function detectThreats() {
-            const allThreats = [];
-            const playerThreats = detectThreatsForColor(playerColor);
-            playerThreats.forEach(t => { t.target = 'player'; });
-            allThreats.push(...playerThreats);
-            const aiThreats = detectThreatsForColor(aiColor);
-            aiThreats.forEach(t => { t.target = 'ai'; });
-            allThreats.push(...aiThreats);
-            const fourThreats = allThreats.filter(t => t.type === 'four');
-
-            if (fourThreats.length > 0) {
-                threatCells = fourThreats.map(t => ({ row: t.row, col: t.col, target: t.target }));
-                playSound('threat');
-                if (threatTimer) clearInterval(threatTimer);
-                threatFlash = 0;
-                threatTimer = setInterval(() => {
-                    threatFlash = (threatFlash + 0.1) % 1;
-                    drawBoard();
-                }, 150);
-                if (threatTimeout) clearTimeout(threatTimeout);
-                threatTimeout = setTimeout(() => {
-                    clearThreats();
-                    drawBoard();
-                    if (!gameOver && currentPlayer === playerColor) {
-                        thinkBox.textContent = `轮到你了，${playerColor===BLACK?'黑':'白'}棋。`;
-                    }
-                }, 2000);
-
-                let msg = '';
-                const playerThreats = fourThreats.filter(t => t.target === 'player');
-                const aiThreats = fourThreats.filter(t => t.target === 'ai');
-                if (playerThreats.length > 0) {
-                    const posStr = playerThreats.map(t => `(${t.row+1},${t.col+1})`).join(' ');
-                    msg += `你的冲四威胁 位置: ${posStr}`;
-                }
-                if (aiThreats.length > 0) {
-                    if (msg) msg += ' | ';
-                    const posStr = aiThreats.map(t => `(${t.row+1},${t.col+1})`).join(' ');
-                    msg += `AI冲四威胁 位置: ${posStr}`;
-                }
-                thinkBox.textContent = msg;
-            } else {
+            clearThreats();
+            if (gameOver) return;
+            const playerThreats = localEngine.winningMoves(board, playerColor);
+            const aiThreats = localEngine.winningMoves(board, aiColor);
+            threatCells = [
+                ...playerThreats.map(move => ({...move, target: 'player'})),
+                ...aiThreats.map(move => ({...move, target: 'ai'}))
+            ];
+            if (!threatCells.length) return;
+            playSound('threat');
+            threatFlash = 0;
+            threatTimer = setInterval(() => {
+                threatFlash = (threatFlash + 0.1) % 1;
+                drawBoard();
+            }, 150);
+            const messages = [];
+            const positions = moves => moves.map(t => `(${t.row + 1},${t.col + 1})`).join(' ');
+            if (playerThreats.length) messages.push(`你的一手成五点：${positions(playerThreats)}`);
+            if (aiThreats.length) messages.push(`AI 的一手成五点：${positions(aiThreats)}`);
+            const message = messages.join(' | '), version = positionVersion;
+            thinkBox.textContent = message;
+            threatTimeout = setTimeout(() => {
+                if (version !== positionVersion) return;
                 clearThreats();
-                if (!gameOver && currentPlayer === playerColor) {
-                    thinkBox.textContent = `轮到你了，${playerColor===BLACK?'黑':'白'}棋。`;
-                }
-            }
-        }
-
-        function detectThreatsForColor(color) {
-            const threats = [];
-            const candidates = getCandidatePositions(board);
-            for (const pos of candidates) {
-                const r = pos[0], c = pos[1];
-                board[r][c] = color;
-                let four = false;
-                for (const d of DIRS) {
-                    let count = 1;
-                    let openEnds = 0;
-                    let rr = r + d[0], cc = c + d[1];
-                    while (rr>=0 && rr<SIZE && cc>=0 && cc<SIZE && board[rr][cc]===color) { count++; rr+=d[0]; cc+=d[1]; }
-                    if (rr>=0 && rr<SIZE && cc>=0 && cc<SIZE && board[rr][cc]===EMPTY) openEnds++;
-                    rr = r - d[0]; cc = c - d[1];
-                    while (rr>=0 && rr<SIZE && cc>=0 && cc<SIZE && board[rr][cc]===color) { count++; rr-=d[0]; cc-=d[1]; }
-                    if (rr>=0 && rr<SIZE && cc>=0 && cc<SIZE && board[rr][cc]===EMPTY) openEnds++;
-
-                    if (count >= 4 && openEnds >= 1) four = true;
-                }
-                board[r][c] = EMPTY;
-                if (four) threats.push({row:r, col:c, type:'four'});
-            }
-            return threats;
+                if (thinkBox.textContent === message) thinkBox.textContent = turnMessage();
+                drawBoard();
+            }, 2000);
+            drawBoard();
         }
 
         function clearThreats() {
             threatCells = [];
-            if (threatTimer) { clearInterval(threatTimer); threatTimer = null; }
-            if (threatTimeout) { clearTimeout(threatTimeout); threatTimeout = null; }
+            clearInterval(threatTimer); threatTimer = null;
+            clearTimeout(threatTimeout); threatTimeout = null;
+            clearTimeout(threatDetectionTimer); threatDetectionTimer = null;
             threatFlash = 0;
-        }
-
-        // ---------- 候选位置 (用于威胁检测和推荐) ----------
-        function getCandidatePositions(board) {
-            const set = new Set();
-            const range = 2;
-            let hasStone = false;
-            for (let r=0; r<SIZE; r++) {
-                for (let c=0; c<SIZE; c++) {
-                    if (board[r][c]!==EMPTY) {
-                        hasStone = true;
-                        for (let dr=-range; dr<=range; dr++) {
-                            for (let dc=-range; dc<=range; dc++) {
-                                const nr=r+dr, nc=c+dc;
-                                if (nr>=0 && nr<SIZE && nc>=0 && nc<SIZE && board[nr][nc]===EMPTY) {
-                                    set.add(nr*SIZE + nc);
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            if (!hasStone) return [[Math.floor(SIZE/2), Math.floor(SIZE/2)]];
-            const result = [];
-            for (const key of set) {
-                result.push([Math.floor(key/SIZE), key%SIZE]);
-            }
-            return result;
-        }
-
-        // ---------- 评估函数 (主线程，用于推荐) ----------
-        function evaluateDirection(board, row, col, color, dr, dc) {
-            let count = 1, openEnds = 0;
-            let r = row + dr, c = col + dc;
-            while (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === color) {
-                count++;
-                r += dr;
-                c += dc;
-            }
-            if (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === EMPTY) openEnds++;
-            r = row - dr;
-            c = col - dc;
-            while (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === color) {
-                count++;
-                r -= dr;
-                c -= dc;
-            }
-            if (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === EMPTY) openEnds++;
-
-            if (count >= 5) return 1000000;
-            if (count === 4) {
-                if (openEnds === 2) return 100000;
-                if (openEnds === 1) return 10000;
-                return 0;
-            }
-            if (count === 3) {
-                if (openEnds === 2) return 5000;
-                if (openEnds === 1) return 1000;
-                return 0;
-            }
-            if (count === 2) {
-                if (openEnds === 2) return 500;
-                if (openEnds === 1) return 100;
-                return 0;
-            }
-            if (count === 1) {
-                if (openEnds === 2) return 10;
-                return 0;
-            }
-            return 0;
         }
 
         // ---------- 悔棋 ----------
         function undoMove() {
-            if (isThinking || pendingAI) return;
             if (moveHistory.length === 0) return;
+            cancelSearch(); clearHint();
+            positionVersion++;
             if (gameOver) { gameOver=false; winner=null; modalOverlay.classList.remove('show'); }
 
             let steps = 2;
@@ -836,14 +739,15 @@
                 if (moveHistory.length===0) break;
                 const mv = moveHistory.pop();
                 board[mv.row][mv.col] = EMPTY;
+                moveNumbers[mv.row][mv.col] = 0;
             }
             if (moveHistory.length>0) {
                 const lastMv = moveHistory[moveHistory.length-1];
                 lastMove = {row:lastMv.row, col:lastMv.col};
             } else lastMove = null;
 
-            if (playerColor === BLACK) currentPlayer = (moveHistory.length%2===0)?BLACK:WHITE;
-            else currentPlayer = (moveHistory.length%2===0)?WHITE:BLACK;
+            // 黑棋始终先手，轮次只取决于手数，与玩家执子颜色无关。
+            currentPlayer = moveHistory.length % 2 === 0 ? BLACK : WHITE;
 
             gameOver = false; winner = null;
             hintMove = null;
@@ -854,6 +758,7 @@
             modalOverlay.classList.remove('show');
             clearThreats();
             updateUI(); drawBoard();
+            detectThreats();
             thinkBox.textContent = `悔棋成功，轮到${currentPlayer===playerColor?'你':'AI'}。`;
             if (!gameOver && currentPlayer === aiColor) {
                 scheduleAITurn();
@@ -908,6 +813,7 @@
                 effects.push({type:'particles', particles, life:22, maxLife:22});
                 playSound('hint');
             }
+            requestEffectsFrame();
         }
         function updateEffects() {
             for (let i=effects.length-1; i>=0; i--) {
@@ -1036,7 +942,7 @@
                     ctx.fillStyle = color===WHITE?'rgba(255,255,255,0.7)':'rgba(255,255,255,0.20)';
                     ctx.fill();
 
-                    const idx = moveHistory.findIndex(m=>m.row===r && m.col===c)+1;
+                    const idx = moveNumbers[r][c];
                     if (idx>0) {
                         ctx.font = `bold ${Math.min(CELL_SIZE*0.38, 15*scaleFactor)}px "华文楷体","KaiTi",sans-serif`;
                         ctx.textAlign = 'center';
@@ -1126,55 +1032,42 @@
             if (shake>0.1) {
                 const dx=(Math.random()-0.5)*shake*1.2;
                 const dy=(Math.random()-0.5)*shake*1.2;
-                canvas.style.transform = `translate(${dx}px, ${dy}px)`;
+                canvas.style.transform = `translate(${dx}px, ${dy}px)${isZooming ? ' scale(1.9)' : ''}`;
             } else {
-                if (!isZooming) canvas.style.transform = '';
+                canvas.style.transform = isZooming ? 'scale(1.9)' : '';
             }
         }
 
         function drawWinLine() {
-            for (let r=0; r<SIZE; r++) {
-                for (let c=0; c<SIZE; c++) {
-                    if (board[r][c]!==winner) continue;
-                    for (const d of DIRS) {
-                        let count=1;
-                        let cells=[{r,c}];
-                        for (let step=1; step<5; step++) {
-                            const nr=r+d[0]*step, nc=c+d[1]*step;
-                            if (nr<0||nr>=SIZE||nc<0||nc>=SIZE) break;
-                            if (board[nr][nc]===winner) {count++; cells.push({r:nr,c:nc});} else break;
-                        }
-                        for (let step=1; step<5; step++) {
-                            const nr=r-d[0]*step, nc=c-d[1]*step;
-                            if (nr<0||nr>=SIZE||nc<0||nc>=SIZE) break;
-                            if (board[nr][nc]===winner) {count++; cells.push({r:nr,c:nc});} else break;
-                        }
-                        if (count>=5) {
-                            const first=cells[0], last=cells[cells.length-1];
-                            const p1=gridToPos(first.r, first.c);
-                            const p2=gridToPos(last.r, last.c);
-                            ctx.save();
-                            ctx.strokeStyle='rgba(255,215,0,0.8)';
-                            ctx.lineWidth=4*scaleFactor;
-                            ctx.shadowColor='rgba(255,215,0,0.3)';
-                            ctx.shadowBlur=20*scaleFactor;
-                            ctx.beginPath();
-                            ctx.moveTo(p1.x, p1.y);
-                            ctx.lineTo(p2.x, p2.y);
-                            ctx.stroke();
-                            ctx.shadowBlur=0;
-                            for (const cell of cells) {
-                                const pos=gridToPos(cell.r, cell.c);
-                                ctx.beginPath();
-                                ctx.arc(pos.x, pos.y, 6*scaleFactor, 0, 6.28);
-                                ctx.fillStyle='rgba(255,215,0,0.5)';
-                                ctx.fill();
-                            }
-                            ctx.restore();
-                            return;
-                        }
+            if (!lastMove || !winner) return;
+            const {row, col} = lastMove;
+            for (const [dr, dc] of DIRS) {
+                const cells = [{row, col}];
+                for (const sign of [-1, 1]) {
+                    let r = row + dr * sign, c = col + dc * sign;
+                    while (r >= 0 && r < SIZE && c >= 0 && c < SIZE && board[r][c] === winner) {
+                        if (sign < 0) cells.unshift({row: r, col: c});
+                        else cells.push({row: r, col: c});
+                        r += dr * sign; c += dc * sign;
                     }
                 }
+                if (cells.length < 5) continue;
+                const first = cells[0], last = cells[cells.length - 1];
+                const p1 = gridToPos(first.row, first.col), p2 = gridToPos(last.row, last.col);
+                ctx.save();
+                ctx.strokeStyle = 'rgba(255,215,0,0.8)';
+                ctx.lineWidth = 4 * scaleFactor;
+                ctx.shadowColor = 'rgba(255,215,0,0.3)';
+                ctx.shadowBlur = 20 * scaleFactor;
+                ctx.beginPath(); ctx.moveTo(p1.x, p1.y); ctx.lineTo(p2.x, p2.y); ctx.stroke();
+                ctx.shadowBlur = 0;
+                for (const cell of cells) {
+                    const pos = gridToPos(cell.row, cell.col);
+                    ctx.beginPath(); ctx.arc(pos.x, pos.y, 6 * scaleFactor, 0, Math.PI * 2);
+                    ctx.fillStyle = 'rgba(255,215,0,0.5)'; ctx.fill();
+                }
+                ctx.restore();
+                return;
             }
         }
 
@@ -1187,6 +1080,8 @@
 
         // ---------- UI 更新 ----------
         function updateUI() {
+            hintBtn.disabled = gameOver || !!activeSearch;
+            undoBtn.disabled = moveHistory.length === 0;
             if (gameOver) {
                 if (winner===playerColor) { statusMsg.textContent='你赢了！'; turnDot.className='turn-dot win'; }
                 else if (winner===aiColor) { statusMsg.textContent='AI 获胜！'; turnDot.className='turn-dot win'; }
@@ -1194,16 +1089,16 @@
                 modeHint.textContent = '对局结束';
                 return;
             }
-            if (isThinking || pendingAI) {
+            if (isThinking) {
                 statusMsg.textContent = 'AI 思考中 …';
-                turnDot.className = 'turn-dot white';
+                turnDot.className = `turn-dot ${aiColor === BLACK ? 'black' : 'white'}`;
                 modeHint.textContent = '请稍候';
                 return;
             }
             if (currentPlayer===playerColor) {
                 statusMsg.textContent = '你的回合';
                 turnDot.className = `turn-dot ${playerColor===BLACK?'black':'white'}`;
-                modeHint.textContent = touchMode==='direct'?'点击棋盘落子':'点击放大，再确认';
+                modeHint.textContent = isZooming ? '点击「确认落子」' : touchMode === 'direct' ? '点击棋盘落子' : '点击放大，再确认';
             } else {
                 statusMsg.textContent = 'AI 思考中 …';
                 turnDot.className = `turn-dot ${aiColor===BLACK?'black':'white'}`;
@@ -1247,331 +1142,519 @@
             drawBoard();
         }
 
-        // ================================================================
-        //  Web Worker 实现 AI 搜索
-        // ================================================================
+        // 独立、无 DOM 依赖的引擎；Worker、推荐及异常降级共用同一套规则。
+        function createGomokuEngine() {
+            const MATE = 100000000;
+            // 无效、单子、眠二、活二、眠三、活三、冲四、双成五点、成五。
+            const VALUES = [0, 4, 30, 180, 700, 5000, 45000, 350000, 2000000];
+            const patternCache = new Int8Array(6561).fill(-1);
+            const patternLine = new Uint8Array(9);
+            const TIMEOUT = Symbol('search timeout');
+            let geometry = null;
 
-        function createWorker() {
-            const workerCode = `
-                const EMPTY = 0, BLACK = 1, WHITE = 2;
-                const DIRS = [[1,0],[0,1],[1,1],[1,-1]];
-
-                function checkWin(board, row, col, color, SIZE) {
-                    if (board[row][col] !== color) return false;
-                    for (const d of DIRS) {
-                        let count = 1;
-                        for (let step = 1; step < 5; step++) {
-                            const nr = row + d[0] * step, nc = col + d[1] * step;
-                            if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) break;
-                            if (board[nr][nc] === color) count++; else break;
-                        }
-                        for (let step = 1; step < 5; step++) {
-                            const nr = row - d[0] * step, nc = col - d[1] * step;
-                            if (nr < 0 || nr >= SIZE || nc < 0 || nc >= SIZE) break;
-                            if (board[nr][nc] === color) count++; else break;
-                        }
-                        if (count >= 5) return true;
+            function winningMask(line) {
+                let mask = 0;
+                for (let start = 0; start < 5; start++) {
+                    let stones = 0, empty = -1, blocked = false;
+                    for (let j = start; j < start + 5; j++) {
+                        if (line[j] === 2) { blocked = true; break; }
+                        if (line[j] === 1) stones++;
+                        else empty = j;
                     }
-                    return false;
+                    if (!blocked && stones === 4) mask |= 1 << empty;
                 }
-
-                function checkGlobalWin(board, color, SIZE) {
-                    for (let r=0; r<SIZE; r++) for (let c=0; c<SIZE; c++) if (board[r][c]===color && checkWin(board,r,c,color,SIZE)) return true;
-                    return false;
-                }
-
-                function isBoardFull(board, SIZE) {
-                    for (let r=0; r<SIZE; r++) for (let c=0; c<SIZE; c++) if (board[r][c]===EMPTY) return false;
-                    return true;
-                }
-
-                function countPieces(board, SIZE) {
-                    let cnt=0; for (let r=0; r<SIZE; r++) for (let c=0; c<SIZE; c++) if (board[r][c]!==EMPTY) cnt++;
-                    return cnt;
-                }
-
-                function getCandidatePositions(board, SIZE) {
-                    const set = new Set();
-                    const range = 2;
-                    let hasStone = false;
-                    for (let r=0; r<SIZE; r++) {
-                        for (let c=0; c<SIZE; c++) {
-                            if (board[r][c]!==EMPTY) {
-                                hasStone = true;
-                                for (let dr=-range; dr<=range; dr++) {
-                                    for (let dc=-range; dc<=range; dc++) {
-                                        const nr=r+dr, nc=c+dc;
-                                        if (nr>=0 && nr<SIZE && nc>=0 && nc<SIZE && board[nr][nc]===EMPTY) {
-                                            set.add(nr*SIZE + nc);
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if (!hasStone) return [[Math.floor(SIZE/2), Math.floor(SIZE/2)]];
-                    const result = [];
-                    for (const key of set) {
-                        result.push([Math.floor(key/SIZE), key%SIZE]);
-                    }
-                    return result;
-                }
-
-                function evaluateDirection(board, row, col, color, dr, dc, SIZE) {
-                    let count=1, openEnds=0;
-                    let r=row+dr, c=col+dc;
-                    while (r>=0 && r<SIZE && c>=0 && c<SIZE && board[r][c]===color) { count++; r+=dr; c+=dc; }
-                    if (r>=0 && r<SIZE && c>=0 && c<SIZE && board[r][c]===EMPTY) openEnds++;
-                    r=row-dr; c=col-dc;
-                    while (r>=0 && r<SIZE && c>=0 && c<SIZE && board[r][c]===color) { count++; r-=dr; c-=dc; }
-                    if (r>=0 && r<SIZE && c>=0 && c<SIZE && board[r][c]===EMPTY) openEnds++;
-
-                    if (count>=5) return 1000000;
-                    if (count===4) {
-                        if (openEnds===2) return 100000;
-                        if (openEnds===1) return 10000;
-                        return 0;
-                    }
-                    if (count===3) {
-                        if (openEnds===2) return 5000;
-                        if (openEnds===1) return 1000;
-                        return 0;
-                    }
-                    if (count===2) {
-                        if (openEnds===2) return 500;
-                        if (openEnds===1) return 100;
-                        return 0;
-                    }
-                    if (count===1) {
-                        if (openEnds===2) return 10;
-                        return 0;
-                    }
-                    return 0;
-                }
-
-                function evaluatePoint(board, row, col, color, SIZE) {
-                    if (board[row][col]!==EMPTY) return 0;
-                    let score=0;
-                    for (const d of DIRS) {
-                        score += evaluateDirection(board,row,col,color,d[0],d[1],SIZE);
-                    }
-                    return score;
-                }
-
-                function evaluateBoard(board, aiColor, SIZE) {
-                    const playerColor = (aiColor===BLACK)?WHITE:BLACK;
-                    const candidates = getCandidatePositions(board, SIZE);
-                    let aiScore=0, playerScore=0;
-                    for (const pos of candidates) {
-                        aiScore += evaluatePoint(board,pos[0],pos[1],aiColor,SIZE);
-                        playerScore += evaluatePoint(board,pos[0],pos[1],playerColor,SIZE);
-                    }
-                    if (checkGlobalWin(board, aiColor, SIZE)) return 9999999;
-                    if (checkGlobalWin(board, playerColor, SIZE)) return -9999999;
-                    return aiScore - playerScore*1.1;
-                }
-
-                function orderMoves(board, moves, color, opponentColor, SIZE) {
-                    const scored = moves.map(pos => {
-                        const myScore = evaluatePoint(board,pos[0],pos[1],color,SIZE);
-                        const oppScore = evaluatePoint(board,pos[0],pos[1],opponentColor,SIZE);
-                        const total = myScore + oppScore*1.3;
-                        return {pos, total};
-                    });
-                    scored.sort((a,b)=>b.total-a.total);
-                    return scored.map(item=>item.pos);
-                }
-
-                function alphaBetaSearch(board, depth, alpha, beta, isMaximizing, aiColor, currentDepth, SIZE) {
-                    const playerColor = (aiColor===BLACK)?WHITE:BLACK;
-                    const color = isMaximizing?aiColor:playerColor;
-                    const opponent = (color===BLACK)?WHITE:BLACK;
-
-                    if (checkGlobalWin(board, aiColor, SIZE)) return 9999999 - currentDepth;
-                    if (checkGlobalWin(board, playerColor, SIZE)) return -9999999 + currentDepth;
-                    if (isBoardFull(board, SIZE)) return 0;
-                    if (depth===0) return evaluateBoard(board, aiColor, SIZE);
-
-                    let candidates = getCandidatePositions(board, SIZE);
-                    if (candidates.length===0) return 0;
-                    candidates = orderMoves(board, candidates, color, opponent, SIZE);
-
-                    if (isMaximizing) {
-                        let maxEval = -Infinity;
-                        const topN = Math.min(candidates.length, 8);
-                        for (let i=0; i<topN; i++) {
-                            const pos = candidates[i];
-                            board[pos[0]][pos[1]] = aiColor;
-                            const val = alphaBetaSearch(board, depth-1, alpha, beta, false, aiColor, currentDepth+1, SIZE);
-                            board[pos[0]][pos[1]] = EMPTY;
-                            maxEval = Math.max(maxEval, val);
-                            alpha = Math.max(alpha, val);
-                            if (beta <= alpha) break;
-                        }
-                        return maxEval;
-                    } else {
-                        let minEval = Infinity;
-                        const topN = Math.min(candidates.length, 8);
-                        for (let i=0; i<topN; i++) {
-                            const pos = candidates[i];
-                            board[pos[0]][pos[1]] = playerColor;
-                            const val = alphaBetaSearch(board, depth-1, alpha, beta, true, aiColor, currentDepth+1, SIZE);
-                            board[pos[0]][pos[1]] = EMPTY;
-                            minEval = Math.min(minEval, val);
-                            beta = Math.min(beta, val);
-                            if (beta <= alpha) break;
-                        }
-                        return minEval;
-                    }
-                }
-
-                function calcDynamicDepth(board, minDepth, maxDepth, aiColor, SIZE) {
-                    const total = SIZE*SIZE;
-                    const filled = countPieces(board, SIZE);
-                    const fillRate = filled/total;
-                    let depth = minDepth + (maxDepth - minDepth) * fillRate * 1.0;
-
-                    const candidates = getCandidatePositions(board, SIZE);
-                    let threatScore = 0;
-                    for (const pos of candidates) {
-                        const s = evaluatePoint(board,pos[0],pos[1],aiColor,SIZE);
-                        if (s>=10000) threatScore=Math.max(threatScore,3);
-                        else if (s>=5000) threatScore=Math.max(threatScore,2);
-                        else if (s>=1000) threatScore=Math.max(threatScore,1);
-                    }
-                    depth += threatScore * 0.5;
-
-                    for (const pos of candidates) {
-                        board[pos[0]][pos[1]] = aiColor;
-                        const win = checkWin(board,pos[0],pos[1],aiColor,SIZE);
-                        board[pos[0]][pos[1]] = EMPTY;
-                        if (win) { depth = Math.min(depth, minDepth+1); break; }
-                    }
-                    depth = Math.round(Math.min(maxDepth, Math.max(minDepth, depth)));
-                    return depth;
-                }
-
-                function getAIMove(board, aiColor, minDepth, maxDepth, SIZE) {
-                    const candidates = getCandidatePositions(board, SIZE);
-                    if (candidates.length===0) return null;
-                    const playerColor = (aiColor===BLACK)?WHITE:BLACK;
-
-                    // 1. 直接获胜
-                    for (const pos of candidates) {
-                        board[pos[0]][pos[1]] = aiColor;
-                        if (checkWin(board,pos[0],pos[1],aiColor,SIZE)) {
-                            board[pos[0]][pos[1]] = EMPTY;
-                            return {row:pos[0], col:pos[1], score:9999999};
-                        }
-                        board[pos[0]][pos[1]] = EMPTY;
-                    }
-
-                    // 2. 防守直接获胜
-                    for (const pos of candidates) {
-                        board[pos[0]][pos[1]] = playerColor;
-                        if (checkWin(board,pos[0],pos[1],playerColor,SIZE)) {
-                            board[pos[0]][pos[1]] = EMPTY;
-                            return {row:pos[0], col:pos[1], score:-9999999};
-                        }
-                        board[pos[0]][pos[1]] = EMPTY;
-                    }
-
-                    // 3. 动态深度
-                    const depth = calcDynamicDepth(board, minDepth, maxDepth, aiColor, SIZE);
-
-                    // 4. 排序走法
-                    const ordered = orderMoves(board, candidates, aiColor, playerColor, SIZE);
-                    const topN = Math.min(ordered.length, 8);
-
-                    let bestScore = -Infinity;
-                    let bestMove = {row:ordered[0][0], col:ordered[0][1], score:-Infinity};
-
-                    for (let i=0; i<topN; i++) {
-                        const pos = ordered[i];
-                        board[pos[0]][pos[1]] = aiColor;
-                        const score = alphaBetaSearch(board, depth-1, -Infinity, Infinity, false, aiColor, 1, SIZE);
-                        board[pos[0]][pos[1]] = EMPTY;
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestMove = {row:pos[0], col:pos[1], score};
-                        }
-                    }
-                    return bestMove;
-                }
-
-                self.onmessage = function(e) {
-                    const { board, aiColor, minDepth, maxDepth, SIZE } = e.data;
-                    const boardCopy = board.map(row => [...row]);
-                    const move = getAIMove(boardCopy, aiColor, minDepth, maxDepth, SIZE);
-                    self.postMessage({ move });
-                };
-            `;
-
-            const blob = new Blob([workerCode], { type: 'application/javascript' });
-            const url = URL.createObjectURL(blob);
-            const w = new Worker(url);
-            return w;
-        }
-
-        // ---------- AI 调度 ----------
-        function scheduleAITurn() {
-            if (isThinking || pendingAI) return;
-            if (gameOver) return;
-            if (currentPlayer !== aiColor) return;
-
-            isThinking = true;
-            pendingAI = true;
-            thinkingIndicator.classList.add('show');
-            updateUI();
-
-            const boardData = board.map(row => [...row]);
-            const data = {
-                board: boardData,
-                aiColor: aiColor,
-                minDepth: depthMin,
-                maxDepth: depthMax,
-                SIZE: SIZE
-            };
-
-            if (!worker) {
-                worker = createWorker();
-                worker.onmessage = function(e) {
-                    const { move } = e.data;
-                    pendingAI = false;
-                    isThinking = false;
-                    thinkingIndicator.classList.remove('show');
-                    if (move) {
-                        if (isZooming) cancelZoom();
-                        placePiece(move.row, move.col, aiColor);
-                        if (!gameOver) {
-                            thinkBox.textContent = `AI 落子 (${move.row+1}, ${move.col+1})。评分 ${move.score}`;
-                        } else {
-                            thinkBox.textContent = `AI 落子 (${move.row+1}, ${move.col+1})。评分 ${move.score}`;
-                        }
-                    }
-                    updateUI();
-                    drawBoard();
-                    if (gameOver) {
-                        if (winner === playerColor) thinkBox.textContent = `你赢了！`;
-                        else if (winner === aiColor) thinkBox.textContent = `AI 赢了。`;
-                        else if (winner === null && isBoardFull()) thinkBox.textContent = '平局。';
-                    }
-                };
-                worker.onerror = function(err) {
-                    console.error('Worker error:', err);
-                    pendingAI = false;
-                    isThinking = false;
-                    thinkingIndicator.classList.remove('show');
-                    updateUI();
-                };
+                return mask;
             }
 
-            worker.postMessage(data);
+            // 以待落子点为中心编码九格，既识别连子，也识别跳四、跳三及边界。
+            function classify(key) {
+                if (patternCache[key] !== -1) return patternCache[key];
+                const original = key, line = patternLine;
+                for (let i = 8; i >= 0; i--) {
+                    if (i === 4) line[i] = 1;
+                    else { line[i] = key % 3; key = Math.floor(key / 3); }
+                }
+                let maximum = 0;
+                for (let start = 0; start < 5; start++) {
+                    let stones = 0, blocked = false;
+                    for (let j = start; j < start + 5; j++) {
+                        if (line[j] === 2) { blocked = true; break; }
+                        if (line[j] === 1) stones++;
+                    }
+                    if (!blocked) maximum = Math.max(maximum, stones);
+                }
+                let kind = 0;
+                if (maximum === 5) kind = 8;
+                else {
+                    const wins = winningMask(line);
+                    if (wins) kind = (wins & (wins - 1)) ? 7 : 6;
+                    else if (maximum >= 3) {
+                        kind = 4;
+                        for (let i = 0; i < 9; i++) {
+                            if (line[i] !== 0) continue;
+                            line[i] = 1;
+                            const nextWins = winningMask(line);
+                            line[i] = 0;
+                            if (nextWins & (nextWins - 1)) { kind = 5; break; }
+                        }
+                    } else if (maximum === 2) {
+                        kind = 2;
+                        for (let start = 0; start < 4; start++) {
+                            if (line[start] || line[start + 5]) continue;
+                            let stones = 0, blocked = false;
+                            for (let j = start + 1; j < start + 5; j++) {
+                                if (line[j] === 2) blocked = true;
+                                if (line[j] === 1) stones++;
+                            }
+                            if (!blocked && stones === 2) { kind = 3; break; }
+                        }
+                    } else if (maximum === 1) kind = 1;
+                }
+                patternCache[original] = kind;
+                return kind;
+            }
+
+            function getGeometry(size) {
+                if (geometry && geometry.size === size) return geometry;
+                const stride = size + 8, length = stride * stride;
+                const directions = [1, stride, stride + 1, stride - 1];
+                const points = [], neighbors = [], affectedLines = [], affectedPoints = [];
+                const valid = new Uint8Array(length), centrality = new Int16Array(length);
+                for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+                    const p = (r + 4) * stride + c + 4;
+                    points.push(p); valid[p] = 1;
+                    centrality[p] = size * 2 - Math.abs(r * 2 - size + 1) - Math.abs(c * 2 - size + 1);
+                }
+                for (const p of points) {
+                    const nearby = [], lines = [], affected = new Set([p]);
+                    for (let dr = -2; dr <= 2; dr++) for (let dc = -2; dc <= 2; dc++) {
+                        const q = p + dr * stride + dc;
+                        if ((dr || dc) && valid[q]) nearby.push(q);
+                    }
+                    for (let d = 0; d < 4; d++) {
+                        lines.push(p * 4 + d);
+                        for (let step = -4; step <= 4; step++) {
+                            const q = p + directions[d] * step;
+                            if (step && valid[q]) { lines.push(q * 4 + d); affected.add(q); }
+                        }
+                    }
+                    neighbors[p] = nearby;
+                    affectedLines[p] = lines;
+                    affectedPoints[p] = [...affected];
+                }
+                let seed = 0x9e3779b9;
+                const random = () => {
+                    seed ^= seed << 13; seed ^= seed >>> 17; seed ^= seed << 5;
+                    return seed >>> 0;
+                };
+                const hashA = new Uint32Array(length * 3), hashB = new Uint32Array(length * 3);
+                for (let i = 0; i < hashA.length; i++) { hashA[i] = random(); hashB[i] = random(); }
+                geometry = {size, stride, length, directions, points, neighbors, affectedLines, affectedPoints, centrality, hashA, hashB};
+                return geometry;
+            }
+
+            function winningMoves(board, color) {
+                const size = board.length, moves = [];
+                const dirs = [[1, 0], [0, 1], [1, 1], [1, -1]];
+                for (let r = 0; r < size; r++) for (let c = 0; c < size; c++) {
+                    if (board[r][c] !== 0) continue;
+                    for (const [dr, dc] of dirs) {
+                        let count = 1;
+                        for (const sign of [-1, 1]) for (let step = 1; step < 5; step++) {
+                            const nr = r + dr * step * sign, nc = c + dc * step * sign;
+                            if (nr < 0 || nr >= size || nc < 0 || nc >= size || board[nr][nc] !== color) break;
+                            count++;
+                        }
+                        if (count >= 5) { moves.push({row: r, col: c}); break; }
+                    }
+                }
+                return moves;
+            }
+
+            function chooseMove(board, color, options = {}) {
+                const started = performance.now();
+                const timeMs = Math.max(1, Number(options.timeMs) || 600);
+                const deadline = started + timeMs;
+                const maxDepth = Math.max(1, Math.min(20, options.maxDepth || 8));
+                const width = Math.max(8, Math.min(32, options.width || 20));
+                const g = getGeometry(board.length), {stride, length, points, directions} = g;
+                const cells = new Uint8Array(length).fill(3), nearby = new Uint8Array(length);
+                const scores = [null, new Int32Array(length), new Int32Array(length)];
+                const ranks = [null, new Uint8Array(length), new Uint8Array(length)];
+                const lines = [null, new Uint8Array(length * 4), new Uint8Array(length * 4)];
+                const totals = [0, 0, 0], undoStack = [], killers = [];
+                const history = [null, new Int32Array(length), new Int32Array(length)];
+                let hashA = 0, hashB = 0, filled = 0, nodes = 0, completedDepth = 0;
+                for (const p of points) {
+                    const stone = board[Math.floor(p / stride) - 4][p % stride - 4];
+                    cells[p] = stone;
+                    if (stone) {
+                        filled++;
+                        hashA ^= g.hashA[p * 3 + stone]; hashB ^= g.hashB[p * 3 + stone];
+                        for (const q of g.neighbors[p]) nearby[q]++;
+                    }
+                }
+                const result = (p, score, reason) => ({
+                    row: Math.floor(p / stride) - 4, col: p % stride - 4, score,
+                    depth: completedDepth, nodes, elapsedMs: Math.round(performance.now() - started), reason
+                });
+                if (filled === points.length) return null;
+                if (!filled) return result((Math.floor(board.length / 2) + 4) * stride + Math.floor(board.length / 2) + 4, 0, 'opening');
+
+                function patternAt(p, direction, side) {
+                    let key = 0;
+                    for (let step = -4; step <= 4; step++) {
+                        if (!step) continue;
+                        const value = cells[p + direction * step];
+                        key = key * 3 + (value === side ? 1 : value === 0 ? 0 : 2);
+                    }
+                    return classify(key);
+                }
+                function updatePoint(p, side) {
+                    totals[side] -= scores[side][p];
+                    let value = 0, fours = 0, threes = 0, twos = 0, win = false;
+                    if (!cells[p]) for (let d = 0; d < 4; d++) {
+                        const kind = lines[side][p * 4 + d];
+                        value += VALUES[kind];
+                        if (kind === 8) win = true;
+                        else if (kind === 7) fours += 2;
+                        else if (kind === 6) fours++;
+                        else if (kind === 5) threes++;
+                        else if (kind === 3) twos++;
+                    }
+                    let rank = 0;
+                    // 0 普通，1 活三，2 冲四，3 复合威胁，4 双成五点，5 立即获胜。
+                    if (win) rank = 5;
+                    else if (fours >= 2) { value += 300000; rank = 4; }
+                    else if (fours && threes) { value += 120000; rank = 3; }
+                    else if (threes >= 2) { value += 45000; rank = 3; }
+                    else if (fours) rank = 2;
+                    else if (threes) { value += twos * 2000; rank = 1; }
+                    scores[side][p] = value; ranks[side][p] = rank; totals[side] += value;
+                }
+                for (const p of points) for (let side = 1; side <= 2; side++) {
+                    if (!cells[p]) for (let d = 0; d < 4; d++) lines[side][p * 4 + d] = patternAt(p, directions[d], side);
+                    updatePoint(p, side);
+                }
+
+                // 只更新落子影响的四条线；撤销时恢复缓存，避免重新扫描棋盘。
+                function makeMove(p, side, ply) {
+                    const saved = undoStack[ply] || (undoStack[ply] = {
+                        lineB: new Uint8Array(36), lineW: new Uint8Array(36),
+                        scoreB: new Int32Array(33), scoreW: new Int32Array(33),
+                        rankB: new Uint8Array(33), rankW: new Uint8Array(33)
+                    });
+                    saved.totalB = totals[1]; saved.totalW = totals[2];
+                    cells[p] = side; filled++;
+                    hashA ^= g.hashA[p * 3 + side]; hashB ^= g.hashB[p * 3 + side];
+                    for (const q of g.neighbors[p]) nearby[q]++;
+                    const changedLines = g.affectedLines[p], changedPoints = g.affectedPoints[p];
+                    for (let i = 0; i < changedLines.length; i++) {
+                        const index = changedLines[i], q = Math.floor(index / 4), d = index % 4;
+                        saved.lineB[i] = lines[1][index]; saved.lineW[i] = lines[2][index];
+                        lines[1][index] = cells[q] ? 0 : patternAt(q, directions[d], 1);
+                        lines[2][index] = cells[q] ? 0 : patternAt(q, directions[d], 2);
+                    }
+                    for (let i = 0; i < changedPoints.length; i++) {
+                        const q = changedPoints[i];
+                        saved.scoreB[i] = scores[1][q]; saved.scoreW[i] = scores[2][q];
+                        saved.rankB[i] = ranks[1][q]; saved.rankW[i] = ranks[2][q];
+                        updatePoint(q, 1); updatePoint(q, 2);
+                    }
+                }
+                function unmakeMove(p, side, ply) {
+                    const saved = undoStack[ply], changedLines = g.affectedLines[p], changedPoints = g.affectedPoints[p];
+                    cells[p] = 0; filled--;
+                    hashA ^= g.hashA[p * 3 + side]; hashB ^= g.hashB[p * 3 + side];
+                    for (const q of g.neighbors[p]) nearby[q]--;
+                    for (let i = 0; i < changedLines.length; i++) {
+                        lines[1][changedLines[i]] = saved.lineB[i]; lines[2][changedLines[i]] = saved.lineW[i];
+                    }
+                    for (let i = 0; i < changedPoints.length; i++) {
+                        const q = changedPoints[i];
+                        scores[1][q] = saved.scoreB[i]; scores[2][q] = saved.scoreW[i];
+                        ranks[1][q] = saved.rankB[i]; ranks[2][q] = saved.rankW[i];
+                    }
+                    totals[1] = saved.totalB; totals[2] = saved.totalW;
+                }
+
+                function generate(side, ply, preferred = 0) {
+                    const opponent = 3 - side, moves = [], wins = [], blocks = [], forks = [];
+                    let bestAttack = 0, bestDefense = 0;
+                    for (const p of points) {
+                        if (cells[p] || !nearby[p]) continue;
+                        const attack = scores[side][p], defense = scores[opponent][p];
+                        const ownRank = ranks[side][p], otherRank = ranks[opponent][p];
+                        bestAttack = Math.max(bestAttack, attack); bestDefense = Math.max(bestDefense, defense);
+                        const move = {p, ownRank, otherRank, order:
+                            Math.max(attack, defense) + attack * 0.8 + defense * 0.9 + g.centrality[p] +
+                            Math.min(history[side][p], 2000) + (killers[ply] === p ? 3000 : 0) +
+                            (p === preferred ? MATE : 0)};
+                        moves.push(move);
+                        if (ownRank === 5) wins.push(move);
+                        if (otherRank === 5) blocks.push(move);
+                        if (ownRank === 4) forks.push(move);
+                    }
+                    const sort = list => list.sort((a, b) => b.order - a.order || a.p - b.p);
+                    if (wins.length) return {moves: sort(wins), forced: 'win'};
+                    if (blocks.length) return {moves: sort(blocks), forced: blocks.length > 1 ? 'loss' : 'block'};
+                    if (forks.length) return {moves: sort(forks), forced: 'fork'};
+                    return {moves: sort(moves), forced: '', evaluation: Math.round(
+                        (totals[side] - totals[opponent]) * 0.15 + bestAttack * 0.65 - bestDefense * 0.75)};
+                }
+                function selectMoves(list, limit) {
+                    // 普通候选限制宽度；成四、复合威胁和对应防点全部保留。
+                    return list.filter((move, i) => i < limit || move.ownRank >= 2 || move.otherRank >= 2);
+                }
+                const root = generate(color, 0);
+                if (!root.moves.length) return null;
+                if (root.forced) {
+                    const score = root.forced === 'win' ? MATE - 1 : root.forced === 'fork' ? MATE - 3 : root.forced === 'loss' ? -MATE + 2 : 0;
+                    return result(root.moves[0].p, score, root.forced);
+                }
+
+                // 固定容量双哈希置换表，包含行棋方；杀棋分数以距当前节点的步数存储。
+                const capacity = 1 << 16, mask = capacity - 1;
+                const ttA = new Uint32Array(capacity), ttB = new Uint32Array(capacity);
+                const ttScore = new Int32Array(capacity), ttDepth = new Uint8Array(capacity);
+                const ttFlag = new Uint8Array(capacity), ttMove = new Uint16Array(capacity);
+                function search(depth, alpha, beta, side, ply, extensions) {
+                    if ((nodes++ & 31) === 0 && performance.now() >= deadline) throw TIMEOUT;
+                    if (filled === points.length) return 0;
+                    const keyA = (hashA ^ (side === 1 ? 0x243f6a88 : 0x85a308d3)) >>> 0;
+                    const keyB = (hashB ^ (side === 1 ? 0x13198a2e : 0x03707344)) >>> 0;
+                    const index = keyA & mask, originalAlpha = alpha;
+                    const hit = ttFlag[index] && ttA[index] === keyA && ttB[index] === keyB;
+                    if (depth > 0 && hit && ttDepth[index] >= depth) {
+                        let value = ttScore[index];
+                        if (value > MATE - 1000) value -= ply;
+                        if (value < -MATE + 1000) value += ply;
+                        if (ttFlag[index] === 1 || (ttFlag[index] === 2 && value >= beta) || (ttFlag[index] === 3 && value <= alpha)) return value;
+                    }
+                    const generated = generate(side, ply, hit ? ttMove[index] : 0);
+                    if (generated.forced === 'win') return MATE - ply - 1;
+                    if (generated.forced === 'loss') return -MATE + ply + 2;
+                    if (generated.forced === 'fork') return MATE - ply - 3;
+                    if (!generated.moves.length) return 0;
+                    const quiet = depth <= 0, forced = generated.forced === 'block';
+                    let best = -MATE, bestPoint = generated.moves[0].p, moves;
+                    if (quiet) {
+                        const standPat = generated.evaluation ?? Math.round((totals[side] - totals[3 - side]) * 0.15);
+                        // 唯一必防点继续走完应手链，即使普通威胁扩展额度已用完。
+                        if (extensions <= 0 && !forced) return Math.max(-MATE / 4, Math.min(MATE / 4, standPat));
+                        if (!forced) {
+                            best = standPat;
+                            if (best >= beta) return best;
+                            alpha = Math.max(alpha, best);
+                        }
+                        // 在叶节点继续检查冲四和严重复合威胁，避免在强制应手前截断。
+                        moves = forced ? generated.moves : generated.moves.filter(move => move.ownRank >= 2 || move.otherRank >= 3);
+                    } else moves = forced ? generated.moves : selectMoves(generated.moves, Math.max(8, width - 6 - ply));
+                    let searched = 0;
+                    for (const move of moves) {
+                        const p = move.p;
+                        makeMove(p, side, ply);
+                        let value;
+                        try {
+                            if (!searched) value = -search(depth - 1, -beta, -alpha, 3 - side, ply + 1, quiet ? extensions - 1 : extensions);
+                            else {
+                                value = -search(depth - 1, -alpha - 1, -alpha, 3 - side, ply + 1, quiet ? extensions - 1 : extensions);
+                                if (value > alpha && value < beta) value = -search(depth - 1, -beta, -alpha, 3 - side, ply + 1, quiet ? extensions - 1 : extensions);
+                            }
+                        } finally { unmakeMove(p, side, ply); }
+                        searched++;
+                        if (value > best) { best = value; bestPoint = p; }
+                        alpha = Math.max(alpha, value);
+                        if (alpha >= beta) {
+                            if (!quiet) { killers[ply] = p; history[side][p] += depth * depth; }
+                            break;
+                        }
+                    }
+                    if (!quiet) {
+                        ttA[index] = keyA; ttB[index] = keyB; ttDepth[index] = depth; ttMove[index] = bestPoint;
+                        ttFlag[index] = best <= originalAlpha ? 3 : best >= beta ? 2 : 1;
+                        ttScore[index] = best > MATE - 1000 ? best + ply : best < -MATE + 1000 ? best - ply : best;
+                    }
+                    return best;
+                }
+
+                let bestPoint = root.moves[0].p, bestScore = root.evaluation;
+                for (let depth = 1; depth <= maxDepth; depth++) {
+                    if (performance.now() >= deadline) break;
+                    const moves = selectMoves(generate(color, 0, bestPoint).moves, width);
+                    let alpha = -MATE, iterationBest = bestPoint;
+                    try {
+                        for (const move of moves) {
+                            if (performance.now() >= deadline) throw TIMEOUT;
+                            makeMove(move.p, color, 0);
+                            let value;
+                            try { value = -search(depth - 1, -MATE, -alpha, 3 - color, 1, 6); }
+                            finally { unmakeMove(move.p, color, 0); }
+                            if (value > alpha) { alpha = value; iterationBest = move.p; }
+                        }
+                    } catch (error) {
+                        if (error !== TIMEOUT) throw error;
+                        break;
+                    }
+                    // 只提交完整迭代的结果，超时不会用半轮分数覆盖已有最佳走法。
+                    bestPoint = iterationBest; bestScore = alpha; completedDepth = depth;
+                    if (Math.abs(bestScore) > MATE - 1000) break;
+                }
+                return result(bestPoint, bestScore, 'search');
+            }
+            return {chooseMove, winningMoves};
         }
+
+        // ---------- 搜索调度：请求编号与局面版本共同隔离过期结果 ----------
+        function createWorker() {
+            const code = `
+                'use strict';
+                const engine = (${createGomokuEngine.toString()})();
+                self.onmessage = ({data}) => {
+                    const {id, version, board, color, options} = data;
+                    try {
+                        self.postMessage({id, version, move: engine.chooseMove(board, color, options)});
+                    } catch (error) {
+                        self.postMessage({id, version, error: String(error.message || error)});
+                    }
+                };
+            `;
+            const url = URL.createObjectURL(new Blob([code], {type: 'application/javascript'}));
+            try { return new Worker(url); }
+            finally { URL.revokeObjectURL(url); }
+        }
+
+        function cancelSearch() {
+            searchSequence++;
+            if (activeSearch && worker) { worker.terminate(); worker = null; }
+            activeSearch = null;
+            clearTimeout(searchTimer); searchTimer = null;
+            isThinking = false;
+            thinkingIndicator.classList.remove('show');
+        }
+
+        function clearHint() {
+            clearTimeout(hintTimer); hintTimer = null;
+            hintMove = null;
+        }
+
+        function turnMessage() {
+            if (gameOver) return winner === playerColor ? '你赢了！' : winner === aiColor ? 'AI 赢了。' : '平局。';
+            if (currentPlayer === aiColor) return 'AI 思考中 …';
+            return `轮到你了，${playerColor === BLACK ? '黑' : '白'}棋。`;
+        }
+
+        function receiveSearch(data) {
+            const request = activeSearch;
+            if (!data || !request || data.id !== request.id || data.version !== positionVersion ||
+                request.version !== positionVersion || request.color !== currentPlayer || gameOver) return;
+            if (data.error) { failSearch(data.error); return; }
+            const move = data.move;
+            const legal = move && Number.isInteger(move.row) && Number.isInteger(move.col) &&
+                move.row >= 0 && move.row < SIZE && move.col >= 0 && move.col < SIZE && board[move.row][move.col] === EMPTY;
+            if (!legal && !isBoardFull()) { failSearch('搜索返回了无效落点'); return; }
+            activeSearch = null;
+            clearTimeout(searchTimer); searchTimer = null;
+            isThinking = false;
+            thinkingIndicator.classList.remove('show');
+            if (legal && request.kind === 'ai') {
+                if (isZooming) cancelZoom();
+                placePiece(move.row, move.col, request.color);
+                thinkBox.textContent = gameOver ? turnMessage() : `AI 落子 (${move.row + 1}, ${move.col + 1})。轮到你了。`;
+            } else if (legal) {
+                clearHint();
+                hintMove = {row: move.row, col: move.col};
+                addEffect(move.row, move.col, 'hint');
+                const message = `推荐走法 (${move.row + 1}, ${move.col + 1})。`;
+                thinkBox.textContent = message;
+                const version = positionVersion;
+                hintTimer = setTimeout(() => {
+                    if (version !== positionVersion) return;
+                    hintTimer = null; hintMove = null;
+                    if (thinkBox.textContent === message) thinkBox.textContent = turnMessage();
+                    drawBoard();
+                }, 4000);
+            } else thinkBox.textContent = '棋盘已满。';
+            updateUI(); drawBoard();
+        }
+
+        function failSearch(error) {
+            const request = activeSearch;
+            if (!request) return;
+            if (!workerUnavailable) console.error('Gomoku search:', error);
+            if (worker) { worker.terminate(); worker = null; }
+            workerUnavailable = true;
+            clearTimeout(searchTimer); searchTimer = null;
+            if (request.usedFallback) {
+                cancelSearch();
+                thinkBox.textContent = '计算未完成，可点击推荐重试，或悔棋后继续。';
+                updateUI();
+                return;
+            }
+            request.usedFallback = true;
+            // Worker 不可用时进行短时同源搜索，保证对局能继续，且不会长期阻塞界面。
+            try {
+                const move = localEngine.chooseMove(board, request.color, {timeMs: 40, maxDepth: 2, width: 12});
+                receiveSearch({id: request.id, version: request.version, move});
+            } catch (fallbackError) {
+                console.error('Gomoku fallback:', fallbackError);
+                cancelSearch();
+                thinkBox.textContent = '计算未完成，可点击推荐重试，或悔棋后继续。';
+                updateUI();
+            }
+        }
+
+        function requestSearch(kind) {
+            if (gameOver || activeSearch) return;
+            const color = kind === 'ai' ? aiColor : playerColor;
+            if (currentPlayer !== color) return;
+            const config = DIFFICULTIES[difficulty];
+            const options = kind === 'hint' ? {timeMs: 300, maxDepth: 8, width: 20} : config;
+            const request = {id: ++searchSequence, version: positionVersion, kind, color};
+            activeSearch = request;
+            isThinking = kind === 'ai';
+            thinkingLabel.textContent = kind === 'ai' ? 'AI思考中' : '计算推荐中';
+            thinkingIndicator.classList.add('show');
+            thinkBox.textContent = kind === 'ai' ? 'AI 思考中 …' : '正在计算推荐走法 …';
+            updateUI();
+            if (workerUnavailable) { failSearch('Worker 不可用'); return; }
+            try {
+                if (!worker) {
+                    worker = createWorker();
+                    const currentWorker = worker;
+                    worker.onmessage = event => receiveSearch(event.data);
+                    worker.onerror = event => {
+                        event.preventDefault();
+                        if (worker === currentWorker) failSearch(event.message || 'Worker 运行失败');
+                    };
+                    worker.onmessageerror = () => {
+                        if (worker === currentWorker) failSearch('Worker 消息读取失败');
+                    };
+                }
+                searchTimer = setTimeout(() => {
+                    if (activeSearch && activeSearch.id === request.id) failSearch('搜索超时');
+                }, options.timeMs + 1500);
+                worker.postMessage({...request, board, options});
+            } catch (error) { failSearch(error); }
+        }
+
+        function scheduleAITurn() { requestSearch('ai'); }
+
+        // ---------- 推荐：与 AI 共用搜索，独立限时，落子或重开后自动取消 ----------
+        function showHint() {
+            if (gameOver || activeSearch) return;
+            if (currentPlayer !== playerColor) {
+                scheduleAITurn();
+                return;
+            }
+            clearHint();
+            requestSearch('hint');
+        }
+
 
         // ---------- 放大模式 ----------
         function applyZoom(row, col) {
-            if (isThinking || pendingAI || gameOver) return;
+            if (isThinking || gameOver) return;
             if (board[row][col] !== EMPTY) return;
             if (currentPlayer !== playerColor) return;
 
@@ -1590,7 +1673,7 @@
 
         function confirmZoomPlace() {
             if (!isZooming || !zoomTarget) return;
-            if (isThinking || pendingAI || gameOver) return;
+            if (isThinking || gameOver) return;
             if (currentPlayer !== playerColor) return;
             const {row, col} = zoomTarget;
             if (board[row][col] !== EMPTY) { cancelZoom(); return; }
@@ -1622,7 +1705,7 @@
 
         // ---------- 交互处理 ----------
         function handleInteraction(e) {
-            if (isThinking || pendingAI || gameOver) return;
+            if (isThinking || gameOver) return;
             if (currentPlayer !== playerColor) return;
 
             const {x, y} = getCanvasCoords(e);
@@ -1658,69 +1741,10 @@
             }
         }
 
-        // ---------- 推荐 (修复：添加 evaluateDirection) ----------
-        function showHint() {
-            if (isThinking || pendingAI || gameOver) return;
-            if (currentPlayer !== playerColor) {
-                thinkBox.textContent = '请等待你的回合。';
-                return;
-            }
-            const candidates = getCandidatePositions(board);
-            if (candidates.length === 0) {
-                thinkBox.textContent = '棋盘已满。';
-                return;
-            }
 
-            let bestScore = -Infinity;
-            let bestPos = candidates[0];
-            for (const pos of candidates) {
-                const r = pos[0], c = pos[1];
-                let score = 0;
-                board[r][c] = playerColor;
-                if (checkWin(r, c, playerColor)) {
-                    board[r][c] = EMPTY;
-                    bestPos = [r, c];
-                    bestScore = Infinity;
-                    break;
-                }
-                // 进攻分
-                for (const d of DIRS) {
-                    score += evaluateDirection(board, r, c, playerColor, d[0], d[1]);
-                }
-                // 防守分
-                let defScore = 0;
-                for (const d of DIRS) {
-                    defScore += evaluateDirection(board, r, c, aiColor, d[0], d[1]);
-                }
-                score += defScore * 0.9;
-                board[r][c] = EMPTY;
-                if (score > bestScore) {
-                    bestScore = score;
-                    bestPos = [r, c];
-                }
-            }
-
-            if (bestPos) {
-                const [r, c] = bestPos;
-                hintMove = {row: r, col: c};
-                addEffect(r, c, 'hint');
-                drawBoard();
-                thinkBox.textContent = `推荐走法 (${r+1}, ${c+1})。`;
-                setTimeout(() => {
-                    hintMove = null;
-                    drawBoard();
-                    if (!gameOver && currentPlayer === playerColor) {
-                        thinkBox.textContent = `轮到你了，${playerColor === BLACK ? '黑' : '白'}棋。`;
-                    }
-                }, 4000);
-            } else {
-                thinkBox.textContent = '无法计算推荐走法。';
-            }
-        }
 
         // ---------- 重置 ----------
         function restartGame() {
-            if (isThinking || pendingAI) return;
             modalOverlay.classList.remove('show');
             initBoard();
             resizeCanvas();
@@ -1733,7 +1757,6 @@
 
         // ---------- 切换执子 ----------
         function setPlayerColor(color) {
-            if (isThinking || pendingAI) return;
             if (color === playerColor) return;
             playerColor = color;
             aiColor = (color === BLACK) ? WHITE : BLACK;
@@ -1744,32 +1767,24 @@
 
         // ---------- 切换难度 (不重置游戏) ----------
         function setDifficulty(diffLabel) {
-            const map = {
-                'easy': {min:2, max:4},
-                'medium': {min:4, max:8},
-                'hard': {min:6, max:12},
-                'expert': {min:8, max:16}
-            };
-            const cfg = map[diffLabel] || map['medium'];
-            depthMin = cfg.min;
-            depthMax = cfg.max;
-            diffBtns.forEach(btn => {
-                btn.classList.toggle('active', btn.dataset.diff === diffLabel);
-            });
-            thinkBox.textContent = `难度已切换为: ${diffLabel} (搜索深度 ${depthMin}-${depthMax})，继续当前对局。`;
+            if (!DIFFICULTIES[diffLabel]) return;
+            difficulty = diffLabel;
+            diffBtns.forEach(btn => btn.classList.toggle('active', btn.dataset.diff === difficulty));
+            const wasSearching = !!activeSearch;
+            if (wasSearching) cancelSearch();
+            thinkBox.textContent = `难度已切换为${DIFFICULTIES[difficulty].label}，继续当前对局。`;
+            updateUI();
+            if (!gameOver && currentPlayer === aiColor) scheduleAITurn();
         }
 
         // ---------- 切换棋盘尺寸 ----------
         function setSize(size) {
-            if (isThinking || pendingAI) return;
-            if (size === SIZE) return;
+            if (![11, 13, 15, 19].includes(size) || size === SIZE) return;
             SIZE = size;
             sizeBtns.forEach(btn => {
                 btn.classList.toggle('active', parseInt(btn.dataset.size) === size);
             });
             restartGame();
-            resizeCanvas();
-            thinkBox.textContent = `棋盘 ${SIZE}x${SIZE}`;
         }
 
         // ---------- 切换触控模式 ----------
@@ -1781,18 +1796,23 @@
             if (isZooming) cancelZoom();
             modeHint.textContent = mode === 'direct' ? '点击棋盘落子' : '点击放大，再确认';
             thinkBox.textContent = `触控模式: ${mode === 'direct' ? '直接' : '放大'}`;
+            updateUI();
         }
 
         // ================================================================
         //  循环 (特效更新)
         // ================================================================
 
+        function requestEffectsFrame() {
+            if (!animationFrame) animationFrame = requestAnimationFrame(loop);
+        }
+
         function loop() {
+            animationFrame = 0;
             if (effects.length > 0 || shake > 0.1 || flash > 0.01) {
-                updateEffects();
-                drawBoard();
+                updateEffects(); drawBoard();
+                if (effects.length > 0 || shake > 0.1 || flash > 0.01) requestEffectsFrame();
             }
-            requestAnimationFrame(loop);
         }
 
         // ================================================================
@@ -1806,7 +1826,7 @@
             btnWhite.classList.remove('active');
 
             const defaultDiff = document.querySelector('#diffGroup .btn-opt[data-diff="medium"]');
-            if (defaultDiff) { defaultDiff.classList.add('active'); depthMin=4; depthMax=8; }
+            if (defaultDiff) { defaultDiff.classList.add('active'); difficulty = 'medium'; }
 
             const defaultSize = document.querySelector('#sizeGroup .btn-opt[data-size="13"]');
             if (defaultSize) { defaultSize.classList.add('active'); SIZE=13; }
@@ -1851,6 +1871,16 @@
             });
 
             window.addEventListener('resize', resizeCanvas);
+            window.addEventListener('pagehide', () => {
+                cancelSearch(); clearHint(); clearThreats();
+                if (worker) { worker.terminate(); worker = null; }
+                cancelAnimationFrame(animationFrame); animationFrame = 0;
+            });
+            window.addEventListener('pageshow', event => {
+                if (!event.persisted) return;
+                updateUI(); drawBoard(); requestEffectsFrame();
+                if (currentPlayer === aiColor && !gameOver) scheduleAITurn();
+            });
             setTimeout(resizeCanvas, 50);
 
             loop();

@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ebe7f2">
+<title>五子棋 · 明镜弈局 AI</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;user-select:none;-webkit-tap-highlight-color:transparent}
+:root{--gold:#b8860b;--gold2:#d8ad49;--ink:#2d2a3e;--muted:#817486;--glass:rgba(255,255,255,.36);--glass2:rgba(255,255,255,.48)}
+html,body{min-height:100%;overscroll-behavior:none}
+body{min-height:100vh;min-height:100dvh;display:flex;justify-content:center;align-items:center;font-family:"华文楷体","KaiTi","STKaiti","PingFang SC",sans-serif;background:radial-gradient(ellipse at 50% 35%,#f5f1fb 0%,#e7e2ef 55%,#d8d2e3 100%);padding:12px;color:var(--ink)}
+button{font-family:inherit}
+.glass{background:var(--glass);backdrop-filter:blur(14px) saturate(125%);-webkit-backdrop-filter:blur(14px) saturate(125%);border:1px solid rgba(255,255,255,.58);box-shadow:0 10px 30px rgba(69,54,88,.07)}
+.container{max-width:700px;width:100%;background:rgba(255,255,255,.43);backdrop-filter:blur(28px) saturate(125%);-webkit-backdrop-filter:blur(28px) saturate(125%);border-radius:48px;border:1px solid rgba(255,255,255,.65);box-shadow:0 28px 70px rgba(57,43,75,.13),inset 0 1px 0 rgba(255,255,255,.65);padding:20px;display:flex;flex-direction:column;gap:14px}
+.top-controls{display:flex;flex-direction:column;gap:10px;padding:12px 18px;border-radius:40px}
+.control-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.control-item{display:flex;align-items:center;gap:6px;font-size:13px}
+.label{color:var(--ink);letter-spacing:1px;white-space:nowrap}
+.btn-group{display:inline-flex;background:rgba(200,190,210,.27);padding:3px;border-radius:30px;box-shadow:inset 0 1px 3px rgba(68,50,80,.05)}
+.btn-opt{border:0;background:transparent;padding:4px 13px;border-radius:25px;font-size:12px;color:#514453;cursor:pointer;transition:.2s ease}
+.btn-opt.active{background:linear-gradient(135deg,var(--gold2),var(--gold));color:#fff;box-shadow:0 3px 13px rgba(184,134,11,.24)}
+.btn-opt:active,.btn-action:active,.modal-btn:active,.zoom-confirm-btn:active{transform:scale(.95)}
+.status-bar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 18px;border-radius:30px}
+.status-text{font-size:15px;font-weight:500;color:var(--ink);display:flex;align-items:center;gap:8px;min-width:0}
+.status-text span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.turn-dot{width:18px;height:18px;flex:0 0 auto;border-radius:50%;border:2px solid rgba(0,0,0,.08);transition:.25s}
+.turn-dot.black{background:radial-gradient(circle at 35% 30%,#777,#111)}
+.turn-dot.white{background:radial-gradient(circle at 35% 30%,#fff,#ccc)}
+.turn-dot.thinking{box-shadow:0 0 0 5px rgba(184,134,11,.10);animation:breathe 1s ease-in-out infinite alternate}
+@keyframes breathe{to{box-shadow:0 0 0 9px rgba(184,134,11,.03)}}
+.mode-hint{font-size:12px;color:#8c7a6b;font-weight:300;letter-spacing:1px;white-space:nowrap}
+.board-container{position:relative;width:100%;aspect-ratio:1;border-radius:32px;overflow:hidden;background:rgba(255,255,255,.21);touch-action:none;border:1px solid rgba(255,255,255,.34);box-shadow:inset 0 1px 18px rgba(255,255,255,.25)}
+#boardCanvas{width:100%;height:100%;display:block;cursor:pointer;transition:transform .28s cubic-bezier(.25,1,.5,1);transform-origin:center;border-radius:32px;touch-action:none}
+.zoom-confirm-btn{position:absolute;bottom:18px;left:50%;transform:translateX(-50%) translateY(55px);background:linear-gradient(135deg,var(--gold2),var(--gold));color:#fff;padding:8px 25px;border-radius:40px;font-size:14px;font-weight:500;box-shadow:0 7px 24px rgba(184,134,11,.28);pointer-events:none;opacity:0;transition:.28s;z-index:10;border:0;letter-spacing:1px}
+.zoom-confirm-btn.show{transform:translateX(-50%) translateY(0);opacity:1;pointer-events:auto}
+.bottom-bar{display:flex;gap:10px}
+.btn-action{flex:1;background:rgba(255,255,255,.36);border:1px solid rgba(180,160,140,.25);color:#4d3e30;padding:9px 0;border-radius:30px;font-size:14px;cursor:pointer;transition:.2s;text-align:center;letter-spacing:1px;box-shadow:0 6px 18px rgba(60,46,71,.04)}
+.btn-action:hover{background:rgba(255,255,255,.53)}
+.btn-action:disabled{opacity:.42;cursor:default;transform:none}
+.think-box{background:rgba(255,255,255,.26);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);border-radius:20px;padding:10px 16px;font-size:13px;color:var(--ink);min-height:52px;line-height:1.55;border:1px solid rgba(255,255,255,.34);display:grid;grid-template-columns:1fr auto;gap:8px 12px;align-items:center}
+.think-main{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.think-metrics{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:#796d7b;white-space:nowrap}
+.think-progress{grid-column:1/-1;height:3px;border-radius:99px;background:rgba(184,134,11,.08);overflow:hidden}
+.think-progress i{display:block;height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#d7ad4d,#b8860b);transition:width .18s}
+.think-progress.active i{width:72%;animation:scan 1s ease-in-out infinite alternate}
+@keyframes scan{from{transform:translateX(-35%)}to{transform:translateX(55%)}}
+.modal-overlay{position:absolute;inset:0;background:rgba(20,16,12,.42);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);display:flex;align-items:center;justify-content:center;border-radius:32px;opacity:0;pointer-events:none;transition:opacity .35s;z-index:50}
+.modal-overlay.show{opacity:1;pointer-events:auto}
+.modal-card{background:rgba(255,255,255,.92);backdrop-filter:blur(28px);padding:32px 44px 28px;border-radius:48px;text-align:center;box-shadow:0 30px 60px rgba(0,0,0,.18);transform:scale(.94) translateY(14px);transition:.35s cubic-bezier(.34,1.56,.64,1);opacity:0;min-width:210px;max-width:90%}
+.modal-overlay.show .modal-card{transform:scale(1) translateY(0);opacity:1}
+.modal-title{font-size:32px;font-weight:bold;letter-spacing:4px;margin-bottom:5px}
+.modal-title.win{color:var(--gold)}.modal-title.lose{color:#bb4d45}.modal-title.draw{color:#65707d}
+.modal-sub{font-size:15px;color:#6b5b4b;letter-spacing:1px;margin-bottom:17px}
+.modal-btn{padding:8px 34px;border-radius:40px;border:0;background:linear-gradient(135deg,var(--gold2),var(--gold));color:#fff;font-size:16px;cursor:pointer;letter-spacing:2px;box-shadow:0 6px 20px rgba(184,134,11,.20)}
+@media(max-width:640px){body{padding:8px;align-items:flex-start}.container{padding:14px;border-radius:32px;gap:10px}.top-controls{padding:10px 14px;border-radius:30px}.btn-opt{font-size:11px;padding:3px 10px}.label,.status-text,.btn-action,.think-box{font-size:12px}.turn-dot{width:14px;height:14px}.modal-card{padding:24px 28px 20px;border-radius:36px}.modal-title{font-size:27px}.modal-btn{font-size:15px;padding:6px 26px}}
+@media(max-width:430px){.container{padding:10px;border-radius:24px}.top-controls{padding:8px 10px;border-radius:24px;gap:7px}.btn-opt,.label{font-size:10px;padding:2px 8px}.status-bar{padding:8px 12px}.mode-hint{font-size:10px}.board-container,#boardCanvas,.modal-overlay{border-radius:24px}.think-box{padding:9px 12px;grid-template-columns:1fr}.think-metrics{text-align:left}.think-progress{grid-column:1}.modal-title{font-size:22px}}
+</style>
+</head>
+<body>
+<div class="container">
+  <div class="top-controls glass">
+    <div class="control-row">
+      <div class="control-item"><span class="label">执子</span><div class="btn-group"><button class="btn-opt active" id="btnBlack">黑</button><button class="btn-opt" id="btnWhite">白</button></div></div>
+      <div class="control-item"><span class="label">难度</span><div class="btn-group" id="diffGroup"><button class="btn-opt" data-diff="easy">标准</button><button class="btn-opt active" data-diff="medium">高手</button><button class="btn-opt" data-diff="hard">大师</button></div></div>
+    </div>
+    <div class="control-row">
+      <div class="control-item"><span class="label">棋盘</span><div class="btn-group" id="sizeGroup"><button class="btn-opt" data-size="13">13</button><button class="btn-opt active" data-size="15">15</button><button class="btn-opt" data-size="19">19</button></div></div>
+      <div class="control-item"><span class="label">触控</span><div class="btn-group" id="touchModeGroup"><button class="btn-opt active" data-mode="direct">直接</button><button class="btn-opt" data-mode="zoom">放大</button></div></div>
+    </div>
+  </div>
+
+  <div class="status-bar glass">
+    <div class="status-text"><span class="turn-dot black" id="turnDot"></span><span id="statusMsg">你的回合 · 黑棋</span></div>
+    <span class="mode-hint" id="modeHint">直接落子</span>
+  </div>
+
+  <div class="board-container" id="boardWrapper">
+    <canvas id="boardCanvas"></canvas>
+    <button class="zoom-confirm-btn" id="confirmPlaceBtn">确认落子</button>
+    <div class="modal-overlay" id="modalOverlay"><div class="modal-card"><div class="modal-title" id="modalTitle">胜负</div><div class="modal-sub" id="modalSub"></div><button class="modal-btn" id="modalRestartBtn">再来一局</button></div></div>
+  </div>
+
+  <div class="bottom-bar"><button class="btn-action" id="undoBtn">悔棋</button><button class="btn-action" id="restartBtn">重开</button><button class="btn-action" id="hintBtn">推荐</button></div>
+
+  <div class="think-box">
+    <div id="thinkMain" class="think-main">高手模式 · PVS + VCF/VCT · 等待落子</div>
+    <div id="thinkMetrics" class="think-metrics">D — · N — · — ms</div>
+    <div id="thinkProgress" class="think-progress"><i></i></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const canvas=$('boardCanvas'),ctx=canvas.getContext('2d'),wrap=$('boardWrapper');
+const EMPTY=0,BLACK=1,WHITE=2,DIRS=[[1,0],[0,1],[1,1],[1,-1]];
+let SZ=15,grid=new Int8Array(SZ*SZ),historyMoves=[],human=BLACK,ai=WHITE,turn=BLACK;
+let difficulty='medium',touchMode='direct',zoom=null,hint=-1,lastMove=-1,winningLine=null;
+let W=0,M=0,C=0,R=0,gameOver=false,thinking=false,hintThinking=false,worker=null,session=1;
+
+const cfg={	
+  easy:{label:'标准',time:520,maxDepth:7,minDepth:4,vcfDepth:10,vctDepth:0,qDepth:2},
+  medium:{label:'高手',time:1450,maxDepth:12,minDepth:6,vcfDepth:16,vctDepth:0,qDepth:2},
+  hard:{label:'大师',time:3300,maxDepth:16,minDepth:10,vcfDepth:24,vctDepth:8,qDepth:2}
+};
+
+const workerSource=String.raw`
+"use strict";
+let N=15,B=null,near=null,near1=null,ai=2,deadline=0,absoluteDeadline=0,allowTimeStop=false,stopped=false,nodes=0,qnodes=0,iterDepth=0;
+let zA=null,zB=null,hashA=0,hashB=0,TT=new Map(),hist=null,killers=[];
+const E=0,BLACK=1,WHITE=2,INF=9e14,MATE=8e14,DIRS=[[1,0],[0,1],[1,1],[1,-1]],sbuf=new Int8Array(11);
+const other=p=>3-p,I=(x,y)=>y*N+x,X=i=>i%N,Y=i=>(i/N)|0,inside=(x,y)=>x>=0&&x<N&&y>=0&&y<N;
+function rng(seed){let s=seed>>>0;return()=>{s^=s<<13;s^=s>>>17;s^=s<<5;return s>>>0}}
+function initTables(){
+  const n=N*N,r=rng(0x7f4a7c15^N);zA=[null,new Uint32Array(n),new Uint32Array(n)];zB=[null,new Uint32Array(n),new Uint32Array(n)];
+  for(let p=1;p<=2;p++)for(let i=0;i<n;i++){zA[p][i]=r();zB[p][i]=r()}
+  hist=new Int32Array(n*3);killers=[];TT.clear();
+}
+function rebuild(){
+  const n=N*N;near=new Uint8Array(n);near1=new Uint8Array(n);hashA=0;hashB=0;
+  for(let i=0;i<n;i++)if(B[i]){hashA^=zA[B[i]][i];hashB^=zB[B[i]][i];const x=X(i),y=Y(i);for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){if(!dx&&!dy)continue;let xx=x+dx,yy=y+dy;if(inside(xx,yy)){near[I(xx,yy)]++;if(Math.max(Math.abs(dx),Math.abs(dy))===1)near1[I(xx,yy)]++}}}
+}
+function place(i,p){B[i]=p;hashA^=zA[p][i];hashB^=zB[p][i];const x=X(i),y=Y(i);for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){if(!dx&&!dy)continue;let xx=x+dx,yy=y+dy;if(inside(xx,yy)){near[I(xx,yy)]++;if(Math.max(Math.abs(dx),Math.abs(dy))===1)near1[I(xx,yy)]++}}}
+function unplace(i,p){const x=X(i),y=Y(i);for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){if(!dx&&!dy)continue;let xx=x+dx,yy=y+dy;if(inside(xx,yy)){near[I(xx,yy)]--;if(Math.max(Math.abs(dx),Math.abs(dy))===1)near1[I(xx,yy)]--}}B[i]=E;hashA^=zA[p][i];hashB^=zB[p][i]}
+function isWinAt(i,p){const x=X(i),y=Y(i);for(const [dx,dy] of DIRS){let c=1;for(let s=1;s<5;s++){let xx=x+dx*s,yy=y+dy*s;if(!inside(xx,yy)||B[I(xx,yy)]!==p)break;c++}for(let s=1;s<5;s++){let xx=x-dx*s,yy=y-dy*s;if(!inside(xx,yy)||B[I(xx,yy)]!==p)break;c++}if(c>=5)return true}return false}
+function isWinningMove(i,p){if(B[i])return false;B[i]=p;const w=isWinAt(i,p);B[i]=E;return w}
+function winningMoves(p,cap=3){const out=[];for(let i=0;i<B.length;i++)if(!B[i]&&near[i]&&isWinningMove(i,p)){out.push(i);if(out.length>=cap)break}return out}
+function bitCount(x){x=x-((x>>>1)&0x55555555);x=(x&0x33333333)+((x>>>2)&0x33333333);return (((x+(x>>>4))&0x0F0F0F0F)*0x01010101)>>>24}
+function shape(i,p){
+  if(B[i])return {cls:-1,score:-INF,four:0,three:0};
+  const x=X(i),y=Y(i),o=other(p);let five=0,fourSlots=0,openFour=0,open3=0,low=0;
+  for(const [dx,dy] of DIRS){
+    for(let t=0;t<11;t++){let k=t-5,xx=x+dx*k,yy=y+dy*k;if(k===0)sbuf[t]=1;else if(!inside(xx,yy))sbuf[t]=2;else{let v=B[I(xx,yy)];sbuf[t]=v===E?0:v===p?1:2}}
+    let fmask=0;
+    for(let st=1;st<=5;st++){let ones=0,empt=0,emptyPos=-1,blocked=0;for(let q=st;q<st+5;q++){let v=sbuf[q];if(v===1)ones++;else if(v===0){empt++;emptyPos=q}else{blocked=1;break}}if(!blocked&&ones===5){five=1;break}if(!blocked&&ones===4&&empt===1)fmask|=(1<<emptyPos)}
+    if(five)break;
+    let fc=bitCount(fmask);fourSlots+=fc;if(fc>=2)openFour++;
+    let emask=0;
+    for(let st=0;st<=5;st++){if(sbuf[st]!==0||sbuf[st+5]!==0)continue;let ones=0,empt=0,ep=-1,bad=0;for(let q=st+1;q<=st+4;q++){let v=sbuf[q];if(v===1)ones++;else if(v===0){empt++;ep=q}else{bad=1;break}}if(!bad&&ones===3&&empt===1)emask|=(1<<ep)}
+    if(emask)open3++;
+    let l=0,r=0;for(let q=4;q>=1&&sbuf[q]===1;q--)l++;for(let q=6;q<=9&&sbuf[q]===1;q++)r++;let run=1+l+r,lo=sbuf[4-l]===0,ro=sbuf[6+r]===0,op=(lo?1:0)+(ro?1:0);if(run===3&&op===2)low+=900000;else if(run===2&&op===2)low+=65000;else if(run===2&&op===1)low+=9000;else if(run===1&&op===2)low+=350;
+  }
+  if(five)return {cls:6,score:1e12,four:fourSlots,three:open3};
+  if(openFour||fourSlots>=2)return {cls:5,score:2e10+fourSlots*1e8,four:fourSlots,three:open3};
+  if(fourSlots&&open3)return {cls:4,score:7e9+open3*2e7,four:fourSlots,three:open3};
+  if(open3>=2)return {cls:4,score:4e9+open3*1e7,four:fourSlots,three:open3};
+  if(fourSlots)return {cls:3,score:8e8+fourSlots*2e7,four:fourSlots,three:open3};
+  if(open3)return {cls:2,score:6e7+open3*2e6+low,four:fourSlots,three:open3};
+  return {cls:1,score:low,four:fourSlots,three:open3};
+}
+function rough(i,p){const x=X(i),y=Y(i),o=other(p);let s=0;for(let dy=-2;dy<=2;dy++)for(let dx=-2;dx<=2;dx++){if(!dx&&!dy)continue;let xx=x+dx,yy=y+dy;if(!inside(xx,yy))continue;let v=B[I(xx,yy)],w=(Math.max(Math.abs(dx),Math.abs(dy))===1?14:4);if(v===p)s+=w;else if(v===o)s+=w*1.08}const c=(N-1)/2;s-=0.15*(Math.abs(x-c)+Math.abs(y-c));return s}
+function candidateDetails(p,depth,wide=false){
+  let any=false;for(let v of B)if(v){any=true;break}if(!any){let c=(N/2)|0,i=I(c,c);return [{m:i,a:{cls:1,score:1},d:{cls:1,score:1},ord:1}]}
+  const prelim=[];let close=!wide&&depth>=5;for(let i=0;i<B.length;i++)if(!B[i]&&(close?near1[i]:near[i]))prelim.push([i,rough(i,p)]);if(close&&prelim.length<5){prelim.length=0;for(let i=0;i<B.length;i++)if(!B[i]&&near[i])prelim.push([i,rough(i,p)])}
+  prelim.sort((a,b)=>b[1]-a[1]);
+  let preCap=Math.min(prelim.length,wide?18:(depth>=8?10:depth>=5?12:15));
+  const arr=[];for(let k=0;k<preCap;k++){let i=prelim[k][0],a=shape(i,p),d=shape(i,other(p));let ord=Math.max(a.score,d.score*1.035)+Math.min(a.score,d.score)*.10+(hist[p*B.length+i]||0);arr.push({m:i,a,d,ord})}
+  arr.sort((u,v)=>v.ord-u.ord);
+  const myWin=arr.filter(v=>v.a.cls===6);if(myWin.length)return myWin;
+  const oppWin=arr.filter(v=>v.d.cls===6);if(oppWin.length)return oppWin;
+  const myKill=arr.filter(v=>v.a.cls>=5);if(myKill.length)return myKill.slice(0,5);
+  const must4=arr.filter(v=>v.d.cls>=5||v.a.cls>=4);if(must4.length)return must4.slice(0,7);
+  const force=arr.filter(v=>v.a.cls>=3||v.d.cls>=3);if(force.length>=2)return force.slice(0,8);
+  let limit=depth>=8?1:depth>=6?2:depth>=4?4:6;
+  if(wide)limit=Math.max(limit,7);
+  return arr.slice(0,limit);
+}
+function evaluate(p){
+  let s1=0,s2=0;
+  const add=(who,len,open)=>{let v=0;if(len>=5)v=2e11;else if(len===4)v=open===2?1.6e8:open===1?1.4e7:0;else if(len===3)v=open===2?2.2e6:open===1?1.7e5:0;else if(len===2)v=open===2?2.8e4:open===1?2200:0;else if(len===1&&open===2)v=80;if(who===p)s1+=v;else s2+=v};
+  for(let i=0;i<B.length;i++){let who=B[i];if(!who)continue;let x=X(i),y=Y(i);for(const [dx,dy] of DIRS){let px=x-dx,py=y-dy;if(inside(px,py)&&B[I(px,py)]===who)continue;let len=1,xx=x+dx,yy=y+dy;while(inside(xx,yy)&&B[I(xx,yy)]===who){len++;xx+=dx;yy+=dy}let open=0;if(inside(px,py)&&B[I(px,py)]===E)open++;if(inside(xx,yy)&&B[I(xx,yy)]===E)open++;add(who,len,open)}}
+  return s1-s2*1.04;
+}
+function checkTime(){if((nodes&127)===0){let t=performance.now();if(t>=absoluteDeadline){stopped=true;return true}if(allowTimeStop&&t>=deadline){stopped=true;return true}}return stopped}
+function ttKey(p){return hashA.toString(36)+':'+hashB.toString(36)+':'+p}
+function tacticalMoves(p){const d=candidateDetails(p,2,false);return d.filter(x=>x.a.cls>=3||x.d.cls>=3).slice(0,6)}
+function quiescence(alpha,beta,p,qDepth,last,ply){
+  qnodes++;nodes++;if(last>=0&&isWinAt(last,other(p)))return -MATE+ply;if(qDepth<=0||checkTime())return evaluate(p);
+  let stand=evaluate(p);if(stand>=beta)return beta;if(stand>alpha)alpha=stand;
+  const ms=tacticalMoves(p);if(!ms.length)return stand;
+  for(const d of ms){place(d.m,p);let score=-quiescence(-beta,-alpha,other(p),qDepth-1,d.m,ply+1);unplace(d.m,p);if(stopped)return 0;if(score>=beta)return beta;if(score>alpha)alpha=score}
+  return alpha;
+}
+function pvs(depth,alpha,beta,p,ply,last,extLeft,qDepth){
+  nodes++;if(last>=0&&isWinAt(last,other(p)))return -MATE+ply;if(checkTime())return 0;if(depth<=0)return quiescence(alpha,beta,p,qDepth,last,ply);
+  const key=ttKey(p),alpha0=alpha,entry=TT.get(key);if(entry&&entry.depth>=depth){if(entry.flag===0)return entry.score;if(entry.flag===1)alpha=Math.max(alpha,entry.score);else beta=Math.min(beta,entry.score);if(alpha>=beta)return entry.score}
+  let ms=candidateDetails(p,depth,false);if(!ms.length)return 0;
+  if(entry&&entry.move>=0){let q=ms.findIndex(v=>v.m===entry.move);if(q>0)ms.unshift(ms.splice(q,1)[0])}
+  const ks=killers[ply];if(ks)for(let j=ks.length-1;j>=0;j--){let q=ms.findIndex(v=>v.m===ks[j]);if(q>0)ms.unshift(ms.splice(q,1)[0])}
+  let best=-INF,bestMove=-1,first=true;
+  for(let k=0;k<ms.length;k++){
+    const d=ms[k],forcing=d.a.cls>=3||d.d.cls>=5;place(d.m,p);
+    let ext=forcing&&extLeft>0?1:0,nextDepth=depth-1+ext,nextExt=extLeft-ext,score;
+    if(first){score=-pvs(nextDepth,-beta,-alpha,other(p),ply+1,d.m,nextExt,qDepth);first=false}
+    else{
+      let reduction=(depth>=5&&k>=2&&!forcing&&d.a.cls<=1&&d.d.cls<=1)?(depth>=8&&k>=4?2:1):0;
+      score=-pvs(Math.max(0,nextDepth-reduction),-alpha-1,-alpha,other(p),ply+1,d.m,nextExt,qDepth);
+      if(!stopped&&score>alpha&&reduction)score=-pvs(nextDepth,-alpha-1,-alpha,other(p),ply+1,d.m,nextExt,qDepth);
+      if(!stopped&&score>alpha&&score<beta)score=-pvs(nextDepth,-beta,-alpha,other(p),ply+1,d.m,nextExt,qDepth);
+    }
+    unplace(d.m,p);if(stopped)return 0;if(score>best){best=score;bestMove=d.m}if(score>alpha)alpha=score;
+    if(alpha>=beta){hist[p*B.length+d.m]=Math.min(100000000,(hist[p*B.length+d.m]||0)+depth*depth*8);if(!killers[ply])killers[ply]=[];if(!killers[ply].includes(d.m)){killers[ply].unshift(d.m);killers[ply]=killers[ply].slice(0,2)}break}
+  }
+  let flag=0;if(best<=alpha0)flag=2;else if(best>=beta)flag=1;TT.set(key,{depth,score:best,flag,move:bestMove});
+  if(TT.size>180000){let n=0;for(const k of TT.keys()){TT.delete(k);if(++n>=45000)break}}
+  return best;
+}
+function root(depth,p,preferred,qDepth,window){
+  let alpha=window?window[0]:-INF,beta=window?window[1]:INF,best=-INF,bestMove=-1;let ms=candidateDetails(p,depth,true);if(depth>=12)ms=ms.slice(0,3);else if(depth>=8)ms=ms.slice(0,4);if(preferred>=0){let q=ms.findIndex(v=>v.m===preferred);if(q>0)ms.unshift(ms.splice(q,1)[0])}
+  for(let k=0;k<ms.length;k++){const d=ms[k];place(d.m,p);let score;if(isWinAt(d.m,p))score=MATE;else if(k===0)score=-pvs(depth-1,-beta,-alpha,other(p),1,d.m,2,qDepth);else{let red=(depth>=8&&k>=3&&d.a.cls<=1&&d.d.cls<=1)?1:0;score=-pvs(Math.max(0,depth-1-red),-alpha-1,-alpha,other(p),1,d.m,2,qDepth);if(!stopped&&red&&score>alpha)score=-pvs(depth-1,-alpha-1,-alpha,other(p),1,d.m,2,qDepth);if(!stopped&&score>alpha&&score<beta)score=-pvs(depth-1,-beta,-alpha,other(p),1,d.m,2,qDepth)}unplace(d.m,p);if(stopped)break;if(score>best){best=score;bestMove=d.m}if(score>alpha)alpha=score}
+  return {move:bestMove,score:best};
+}
+function vcf(attacker,turn,depth,last){
+  nodes++;if(last>=0&&isWinAt(last,other(turn)))return other(turn)===attacker;if(depth<=0||checkTime())return false;
+  if(turn===attacker){let ds=candidateDetails(attacker,2,true).filter(d=>d.a.cls>=3).slice(0,8);for(const d of ds){place(d.m,attacker);if(isWinAt(d.m,attacker)){unplace(d.m,attacker);return true}let wins=winningMoves(attacker,3),ok=false;if(wins.length)ok=vcf(attacker,other(turn),depth-1,d.m);unplace(d.m,attacker);if(stopped)return false;if(ok)return true}return false}
+  const defender=turn;if(winningMoves(defender,1).length)return false;const wins=winningMoves(attacker,3);if(wins.length>=2)return true;if(wins.length===0)return false;const m=wins[0];place(m,defender);const ok=vcf(attacker,attacker,depth-1,m);unplace(m,defender);return ok;
+}
+function findVCF(p,maxDepth){let ds=candidateDetails(p,3,true).filter(d=>d.a.cls>=3).slice(0,9);for(const d of ds){place(d.m,p);if(isWinAt(d.m,p)){unplace(d.m,p);return d.m}let ok=winningMoves(p,3).length&&vcf(p,other(p),maxDepth-1,d.m);unplace(d.m,p);if(stopped)return -1;if(ok)return d.m}return -1}
+function vct(attacker,turn,depth,last){
+  nodes++;if(last>=0&&isWinAt(last,other(turn)))return other(turn)===attacker;if(depth<=0||checkTime())return false;
+  if(turn===attacker){let ds=candidateDetails(attacker,2,true).filter(d=>d.a.cls>=2).slice(0,6);for(const d of ds){place(d.m,attacker);if(isWinAt(d.m,attacker)){unplace(d.m,attacker);return true}let ok=vct(attacker,other(turn),depth-1,d.m);unplace(d.m,attacker);if(stopped)return false;if(ok)return true}return false}
+  if(winningMoves(turn,1).length)return false;let aw=winningMoves(attacker,3);if(aw.length>=2)return true;if(aw.length===1){let m=aw[0];place(m,turn);let ok=vct(attacker,attacker,depth-1,m);unplace(m,turn);return ok}
+  let replies=candidateDetails(turn,2,true).filter(d=>d.d.cls>=2||d.a.cls>=3).slice(0,5);if(!replies.length)return false;
+  for(const d of replies){place(d.m,turn);let still=vct(attacker,attacker,depth-1,d.m);unplace(d.m,turn);if(stopped)return false;if(!still)return false}return true;
+}
+function findVCT(p,maxDepth){let ds=candidateDetails(p,3,true).filter(d=>d.a.cls>=2).slice(0,7);for(const d of ds){place(d.m,p);if(isWinAt(d.m,p)){unplace(d.m,p);return d.m}let ok=vct(p,other(p),maxDepth-1,d.m);unplace(d.m,p);if(stopped)return -1;if(ok)return d.m}return -1}
+function coord(m){const x=X(m),y=Y(m);return String.fromCharCode(65+x)+(y+1)}
+function search(data){
+  N=data.size;B=new Int8Array(data.board);ai=data.player;initTables();rebuild();nodes=0;qnodes=0;stopped=false;killers=[];let started=performance.now();deadline=started+data.config.time;absoluteDeadline=started+Math.max(data.config.time*2.15,data.config.time+1500);allowTimeStop=false;
+  let best=-1,bestScore=0,bestDepth=0,pv='',stones=0;for(const v of B)if(v)stones++;
+  let ownWin=winningMoves(ai,3);if(ownWin.length)best=ownWin[0];
+  if(best<0){let oppWin=winningMoves(other(ai),3);if(oppWin.length===1)best=oppWin[0];else if(oppWin.length>=2){let ds=candidateDetails(ai,2,true);best=ds.length?ds[0].m:oppWin[0]}}
+  if(best<0&&stones<=2){let c=(N/2)|0,center=I(c,c);if(!B[center])best=center;else{const pref=[[c-1,c-1],[c-1,c+1],[c+1,c-1],[c+1,c+1],[c-1,c],[c,c-1],[c,c+1],[c+1,c]];for(const [r,col] of pref){let m=I(col,r);if(inside(col,r)&&!B[m]){best=m;break}}}if(best>=0)pv='OPEN'}
+  let tension=null;if(best<0)tension=candidateDetails(ai,3,true)[0]||null;
+  if(best<0&&data.config.vcfDepth>0&&tension&&(tension.a.cls>=3||tension.d.cls>=3)){best=findVCF(ai,data.config.vcfDepth);if(best>=0)pv='VCF'}
+  if(best<0&&!stopped&&data.config.vctDepth>0&&stones>=6&&tension&&(tension.a.cls>=2||tension.d.cls>=3)){best=findVCT(ai,data.config.vctDepth);if(best>=0)pv='VCT'}
+  if(best<0&&!stopped){let preferred=-1,prev=0;for(let d=1;d<=data.config.maxDepth;d=(d<2?d+1:d+2)){iterDepth=d;allowTimeStop=d>data.config.minDepth;let asp=d>=4?Math.max(2e6,Math.abs(prev)*.18+2e6):INF;let r=root(d,ai,preferred,data.config.qDepth,asp<INF?[prev-asp,prev+asp]:null);if(stopped)break;if(d>=4&&(r.score<=prev-asp||r.score>=prev+asp)){r=root(d,ai,preferred,data.config.qDepth,null);if(stopped)break}if(r.move>=0){best=r.move;bestScore=r.score;bestDepth=d;preferred=r.move;prev=r.score;pv=coord(best)}postMessage({type:'progress',token:data.token,depth:d,nodes,qnodes,elapsed:Math.round(performance.now()-started),best:best>=0?coord(best):''});if(Math.abs(bestScore)>MATE/2)break}}
+  if(best<0){let ds=candidateDetails(ai,1,true);best=ds.length?ds[0].m:I((N/2)|0,(N/2)|0)}
+  postMessage({type:'done',token:data.token,move:best,depth:bestDepth,nodes,qnodes,time:Math.round(performance.now()-started),tag:pv||coord(best),score:bestScore});
+}
+onmessage=e=>{const d=e.data;if(d.type==='search')search(d)};
+`;
+
+function createWorker(){if(worker)worker.terminate();const blob=new Blob([workerSource],{type:'text/javascript'});worker=new Worker(URL.createObjectURL(blob));worker.onmessage=handleWorkerMessage}
+function ixy(r,c){return r*SZ+c}function rowcol(i){return [(i/SZ)|0,i%SZ]}
+function starPts(s){return s===13?[[3,3],[3,9],[9,3],[9,9],[6,6]]:s===19?[[3,3],[3,15],[15,3],[15,15],[9,9]]:[[3,3],[3,11],[11,3],[11,11],[7,7]]}
+function resize(){const dpr=Math.min(window.devicePixelRatio||1,2),rect=wrap.getBoundingClientRect();W=rect.width;M=W*.045;C=(W-2*M)/(SZ-1);R=C*.43;canvas.width=Math.round(W*dpr);canvas.height=Math.round(W*dpr);ctx.setTransform(dpr,0,0,dpr,0,0);draw()}
+function draw(){
+  if(!W)return;ctx.clearRect(0,0,W,W);let g=ctx.createRadialGradient(W*.38,W*.28,0,W*.5,W*.5,W*.8);g.addColorStop(0,'rgba(255,255,255,.34)');g.addColorStop(1,'rgba(230,225,240,.16)');ctx.fillStyle=g;ctx.fillRect(0,0,W,W);
+  ctx.strokeStyle='rgba(0,0,0,.135)';ctx.lineWidth=.8;for(let k=0;k<SZ;k++){let p=M+k*C;ctx.beginPath();ctx.moveTo(p,M);ctx.lineTo(p,W-M);ctx.stroke();ctx.beginPath();ctx.moveTo(M,p);ctx.lineTo(W-M,p);ctx.stroke()}
+  ctx.fillStyle='rgba(0,0,0,.13)';for(const [r,c] of starPts(SZ)){ctx.beginPath();ctx.arc(M+c*C,M+r*C,Math.max(2.5,C*.095),0,Math.PI*2);ctx.fill()}
+  for(let k=0;k<historyMoves.length;k++){const mv=historyMoves[k];drawStone(mv.i,mv.p,k+1)}
+  if(lastMove>=0){let [r,c]=rowcol(lastMove);ctx.save();ctx.strokeStyle='rgba(184,134,11,.62)';ctx.lineWidth=2;ctx.shadowColor='rgba(184,134,11,.20)';ctx.shadowBlur=9;ctx.beginPath();ctx.arc(M+c*C,M+r*C,R+3.2,0,Math.PI*2);ctx.stroke();ctx.restore()}
+  if(hint>=0&&!gameOver){let [r,c]=rowcol(hint),x=M+c*C,y=M+r*C;ctx.save();ctx.fillStyle='rgba(50,150,90,.70)';ctx.shadowColor='rgba(50,150,90,.35)';ctx.shadowBlur=16;ctx.beginPath();ctx.arc(x,y,Math.max(3,R*.28),0,Math.PI*2);ctx.fill();ctx.restore()}
+  if(zoom){let x=M+zoom.c*C,y=M+zoom.r*C;ctx.save();ctx.strokeStyle='rgba(70,126,210,.75)';ctx.lineWidth=2.3;ctx.shadowBlur=11;ctx.shadowColor='rgba(70,126,210,.22)';ctx.beginPath();ctx.arc(x,y,R*.82,0,Math.PI*2);ctx.stroke();ctx.restore()}
+  if(winningLine){ctx.save();ctx.strokeStyle='rgba(184,134,11,.75)';ctx.lineWidth=Math.max(3,C*.12);ctx.lineCap='round';ctx.shadowColor='rgba(184,134,11,.25)';ctx.shadowBlur=14;ctx.beginPath();ctx.moveTo(M+winningLine[0].c*C,M+winningLine[0].r*C);ctx.lineTo(M+winningLine[1].c*C,M+winningLine[1].r*C);ctx.stroke();ctx.restore()}
+}
+function drawStone(i,p,no){let [r,c]=rowcol(i),x=M+c*C,y=M+r*C,rad=R,gr=ctx.createRadialGradient(x-rad*.28,y-rad*.3,rad*.07,x,y,rad);if(p===BLACK){gr.addColorStop(0,'#7a7a82');gr.addColorStop(.48,'#33343a');gr.addColorStop(1,'#07080b')}else{gr.addColorStop(0,'#fff');gr.addColorStop(.52,'#f2f2f4');gr.addColorStop(1,'#b9bbc2')}ctx.save();ctx.shadowColor='rgba(0,0,0,.24)';ctx.shadowBlur=6;ctx.shadowOffsetY=1.5;ctx.fillStyle=gr;ctx.beginPath();ctx.arc(x,y,rad,0,Math.PI*2);ctx.fill();ctx.restore();if(no){ctx.save();ctx.font=`600 ${Math.max(7,Math.min(13,C*.34))}px ui-sans-serif,system-ui`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle=p===BLACK?'rgba(255,255,255,.78)':'rgba(39,34,38,.68)';ctx.fillText(String(no),x,y+.5);ctx.restore()}}
+function winData(i,p){let [r,c]=rowcol(i);for(const [dr,dc] of [[1,0],[0,1],[1,1],[1,-1]]){let cells=[[r,c]];for(let s=1;s<5;s++){let rr=r+dr*s,cc=c+dc*s;if(rr<0||rr>=SZ||cc<0||cc>=SZ||grid[ixy(rr,cc)]!==p)break;cells.push([rr,cc])}for(let s=1;s<5;s++){let rr=r-dr*s,cc=c-dc*s;if(rr<0||rr>=SZ||cc<0||cc>=SZ||grid[ixy(rr,cc)]!==p)break;cells.unshift([rr,cc])}if(cells.length>=5)return [{r:cells[0][0],c:cells[0][1]},{r:cells[cells.length-1][0],c:cells[cells.length-1][1]}]}return null}
+function put(i,p){if(i<0||grid[i])return false;grid[i]=p;historyMoves.push({i,p});lastMove=i;winningLine=winData(i,p);draw();return true}
+function status(text,thinkingState=false){$('statusMsg').textContent=text;$('turnDot').className='turn-dot '+(turn===BLACK?'black':'white')+(thinkingState?' thinking':'')}
+function setThink(main,metrics='D — · N — · — ms',active=false){$('thinkMain').textContent=main;$('thinkMetrics').textContent=metrics;$('thinkProgress').classList.toggle('active',active)}
+function updateControls(){$('undoBtn').disabled=thinking||hintThinking||historyMoves.length===0||(human===WHITE&&historyMoves.length===1);$('hintBtn').disabled=thinking||hintThinking||gameOver||turn!==human}
+function updateStatus(){if(gameOver)return;if(thinking)status('AI 正在思考',true);else if(hintThinking)status('正在分析推荐点',true);else status(turn===human?`你的回合 · ${human===BLACK?'黑':'白'}棋`:`AI 回合 · ${ai===BLACK?'黑':'白'}棋`);$('modeHint').textContent=touchMode==='zoom'?'放大后确认':'直接落子';updateControls()}
+function resetZoom(){zoom=null;canvas.style.transform='scale(1)';$('confirmPlaceBtn').classList.remove('show');draw()}
+function applyZoom(r,c){zoom={r,c};canvas.style.transformOrigin=`${(M+c*C)/W*100}% ${(M+r*C)/W*100}%`;canvas.style.transform='scale(1.8)';$('confirmPlaceBtn').classList.add('show');$('modeHint').textContent='确认落子';draw()}
+function pointFromEvent(e){let rect=canvas.getBoundingClientRect(),scale=W/rect.width,x=(e.clientX-rect.left)*scale,y=(e.clientY-rect.top)*scale;return [Math.round((y-M)/C),Math.round((x-M)/C)]}
+function handleBoard(r,c){if(gameOver||thinking||hintThinking||turn!==human)return;if(r<0||r>=SZ||c<0||c>=SZ||grid[ixy(r,c)]){if(zoom)resetZoom();return}if(touchMode==='zoom'&&!zoom){applyZoom(r,c);return}humanMove(ixy(r,c));resetZoom()}
+function humanMove(i){hint=-1;if(!put(i,human))return;if(winningLine){finish(true);return}if(historyMoves.length===grid.length){finish(null);return}turn=ai;updateStatus();{const s=session;setTimeout(()=>{if(s===session)startAI()},50)}}
+function startAI(){if(gameOver||turn!==ai)return;thinking=true;updateStatus();setThink(`${cfg[difficulty].label}模式 · 选择性深搜与威胁空间搜索`,'初始化…',true);const token=++session;worker.postMessage({type:'search',token,size:SZ,board:Array.from(grid),player:ai,config:cfg[difficulty]})}
+function handleWorkerMessage(e){const d=e.data;if(d.token!==session)return;if(d.type==='progress'){setThink(`深度 ${d.depth} · 当前首选 ${d.best||'—'}`,`D ${d.depth} · N ${fmt(d.nodes)} · ${d.elapsed} ms`,true);return}if(d.type==='done'){thinking=false;hintThinking=false;$('thinkProgress').classList.remove('active');if(d.hint){hint=d.move;setThink(`推荐 ${coordText(d.move)} · ${d.tag}`,`D ${d.depth||'T'} · N ${fmt(d.nodes)} · ${d.time} ms`);updateStatus();draw();setTimeout(()=>{if(!thinking&&!hintThinking){hint=-1;draw()}},3200);return}if(gameOver||turn!==ai)return;if(d.move<0||grid[d.move]){setThink('搜索结果异常，已重新开局');newGame();return}put(d.move,ai);setThink(`${d.tag==='VCF'?'发现连续冲四杀':d.tag==='VCT'?'发现连续威胁杀':d.tag==='OPEN'?'开局库落子':`搜索完成 · 首选 ${coordText(d.move)}`}`,`D ${d.depth||'T'} · N ${fmt(d.nodes)} · ${d.time} ms`);if(winningLine){finish(false);return}if(historyMoves.length===grid.length){finish(null);return}turn=human;updateStatus()}}
+function fmt(n){return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n)}
+function coordText(i){if(i<0)return'—';let [r,c]=rowcol(i);return String.fromCharCode(65+c)+(r+1)}
+function finish(humanWon){gameOver=true;thinking=false;hintThinking=false;updateControls();let title,sub,cls;if(humanWon===true){title='你赢了';sub='五子连珠';cls='win'}else if(humanWon===false){title='AI 获胜';sub='本局结束';cls='lose'}else{title='和棋';sub='棋盘已满';cls='draw'}$('modalTitle').textContent=title;$('modalTitle').className='modal-title '+cls;$('modalSub').textContent=sub;$('modalOverlay').classList.add('show');$('thinkProgress').classList.remove('active')}
+function hideModal(){$('modalOverlay').classList.remove('show')}
+function newGame(){session++;createWorker();grid=new Int8Array(SZ*SZ);historyMoves=[];turn=BLACK;lastMove=-1;winningLine=null;hint=-1;gameOver=false;thinking=false;hintThinking=false;zoom=null;canvas.style.transform='scale(1)';$('confirmPlaceBtn').classList.remove('show');hideModal();setThink(`${cfg[difficulty].label}模式 · 主搜≤${cfg[difficulty].maxDepth} · VCF≤${cfg[difficulty].vcfDepth}${cfg[difficulty].vctDepth?` · VCT≤${cfg[difficulty].vctDepth}`:''}`);draw();if(ai===BLACK){turn=ai;updateStatus();const s=session;setTimeout(()=>{if(s!==session)return;let c=(SZ/2)|0;put(ixy(c,c),ai);turn=human;setThink('AI 首手取天元','开局库 · 0 ms');updateStatus()},160)}else{turn=human;updateStatus()}}
+function undo(){if(thinking||hintThinking||!historyMoves.length)return;session++;createWorker();gameOver=false;hideModal();winningLine=null;hint=-1;let removed=0;while(historyMoves.length&&removed<2){let m=historyMoves.pop();grid[m.i]=EMPTY;removed++;if(historyMoves.length===0)break}lastMove=historyMoves.length?historyMoves[historyMoves.length-1].i:-1;turn=human;setThink('已回退上一回合');updateStatus();draw()}
+function requestHint(){if(thinking||hintThinking||gameOver||turn!==human)return;hintThinking=true;updateStatus();setThink('正在计算推荐落点…','分析中',true);const base=cfg[difficulty],hc={...base,time:Math.min(1100,base.time),maxDepth:Math.min(9,base.maxDepth),minDepth:Math.min(5,base.minDepth),vcfDepth:Math.min(12,base.vcfDepth),vctDepth:Math.min(5,base.vctDepth)};const token=++session;const handler=worker.onmessage;worker.onmessage=e=>{let d=e.data;if(d.token!==token)return;if(d.type==='progress'){setThink(`推荐分析 · 深度 ${d.depth}`,`D ${d.depth} · N ${fmt(d.nodes)} · ${d.elapsed} ms`,true)}else if(d.type==='done'){worker.onmessage=handleWorkerMessage;handleWorkerMessage({data:{...d,hint:true}})}};worker.postMessage({type:'search',token,size:SZ,board:Array.from(grid),player:human,config:hc})}
+
+canvas.addEventListener('pointerdown',e=>{e.preventDefault();let [r,c]=pointFromEvent(e);handleBoard(r,c)});
+$('confirmPlaceBtn').onclick=()=>{if(zoom){let i=ixy(zoom.r,zoom.c);if(!grid[i]&&!thinking&&!gameOver&&turn===human)humanMove(i);resetZoom()}};
+$('btnBlack').onclick=function(){if(human===BLACK)return;human=BLACK;ai=WHITE;this.classList.add('active');$('btnWhite').classList.remove('active');newGame()};
+$('btnWhite').onclick=function(){if(human===WHITE)return;human=WHITE;ai=BLACK;this.classList.add('active');$('btnBlack').classList.remove('active');newGame()};
+document.querySelectorAll('#diffGroup .btn-opt').forEach(b=>b.onclick=function(){document.querySelectorAll('#diffGroup .btn-opt').forEach(x=>x.classList.remove('active'));this.classList.add('active');difficulty=this.dataset.diff;setThink(`${cfg[difficulty].label}模式 · 下一步生效`)});
+document.querySelectorAll('#sizeGroup .btn-opt').forEach(b=>b.onclick=function(){document.querySelectorAll('#sizeGroup .btn-opt').forEach(x=>x.classList.remove('active'));this.classList.add('active');let n=parseInt(this.dataset.size,10);if(n!==SZ){SZ=n;newGame();resize()}});
+document.querySelectorAll('#touchModeGroup .btn-opt').forEach(b=>b.onclick=function(){document.querySelectorAll('#touchModeGroup .btn-opt').forEach(x=>x.classList.remove('active'));this.classList.add('active');touchMode=this.dataset.mode;resetZoom();updateStatus()});
+$('undoBtn').onclick=undo;$('restartBtn').onclick=newGame;$('hintBtn').onclick=requestHint;$('modalRestartBtn').onclick=newGame;$('modalOverlay').addEventListener('click',e=>{if(e.target===e.currentTarget)hideModal()});
+window.addEventListener('resize',resize);if('ResizeObserver'in window)new ResizeObserver(resize).observe(wrap);
+createWorker();newGame();requestAnimationFrame(resize);
+</script>
+</body>
+</html>
